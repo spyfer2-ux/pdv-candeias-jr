@@ -977,7 +977,7 @@ function calcTroco() {
   var el = document.getElementById('troco-res');
   if (rec > 0) {
     var tr = rec - pendente;
-    el.textContent = tr >= 0 ? 'Troco: R$ ' + tr.toFixed(2).replace('.',',') : '⚠️ Valor insuficiente';
+    el.textContent = tr >= 0 ? 'Troco: R$ ' + tr.toFixed(2).replace('.',',') : '⚠️ Falta R$ ' + Math.abs(tr).toFixed(2).replace('.',',');
   } else { el.textContent = ''; }
 }
 
@@ -1053,7 +1053,7 @@ function calcDivTroco() {
   var el = document.getElementById('div-troco-res');
   if (rec > 0 && state.divPgto === 'dinheiro') {
     var tr = rec - sub;
-    el.textContent = tr >= 0 ? 'Troco: R$ ' + tr.toFixed(2).replace('.',',') : '⚠️ Valor insuficiente';
+    el.textContent = tr >= 0 ? 'Troco: R$ ' + tr.toFixed(2).replace('.',',') : '⚠️ Falta R$ ' + Math.abs(tr).toFixed(2).replace('.',',');
   } else { el.textContent = ''; }
 }
 
