@@ -363,6 +363,7 @@ table tr:hover td{background:rgba(192,57,43,.06)}
       <div class="cart-items" id="cart-items"></div>
       <div class="cart-foot">
         <div class="tl"><span class="lab">Subtotal</span><span class="val" id="sub-total">R$ 0,00</span></div>
+        <div id="pagos-parciais"></div>
         <div class="tl big"><span class="lab" id="lbl-total">TOTAL</span><span class="val" id="cart-total">R$ 0,00</span></div>
         <div class="aviso-consumo">🍽️ CONSUMO PRÓPRIO — não entra no faturamento nem no caixa</div>
         <div class="pgto-grid">
@@ -659,10 +660,15 @@ function calcTotalMesa(m) {
   return m.itens.reduce(function(s,i){return s+i.preco*i.qty;},0);
 }
 
+function valorItensPagosMesa(m) {
+  return (m.pagos || []).reduce(function(s,p){ return s + (p.itens || []).reduce(function(ss,i){ return ss + i.preco*i.qty; }, 0); }, 0);
+}
+
+// Falta pagar = conta inteira (itens na mesa + itens ja quitados) - tudo que ja foi pago (por item ou por valor)
 function calcPendenteMesa(m) {
-  var total = calcTotalMesa(m);
-  var pago = m.pagos.reduce(function(s,p){return s+p.valor;},0);
-  return Math.max(0, total - pago);
+  var conta = calcTotalMesa(m) + valorItensPagosMesa(m);
+  var pago = (m.pagos || []).reduce(function(s,p){return s+p.valor;},0);
+  return Math.max(0, Math.round((conta - pago) * 100) / 100);
 }
 
 function abrirMesa(num) {
@@ -671,6 +677,7 @@ function abrirMesa(num) {
   document.getElementById('pdv-mesa-label').textContent = 'Mesa ' + num;
   document.getElementById('cart-mesa-label').textContent = 'Mesa ' + num;
   mostrarTela('tela-pdv');
+  var _vr = document.getElementById('val-recebido'); if (_vr) _vr.value = ''; // nao herdar valor digitado em outra mesa
   renderFiltros();
   renderProds();
   renderCart();
@@ -950,10 +957,17 @@ function renderCart() {
       }).join('');
   }
   var total = calcTotalMesa(mesa);
-  var pago = mesa.pagos.reduce(function(s,p){return s+p.valor;},0);
-  var pendente = Math.max(0, total - pago);
+  var pendente = calcPendenteMesa(mesa);
   document.getElementById('sub-total').textContent = 'R$ ' + total.toFixed(2).replace('.',',');
   document.getElementById('cart-total').textContent = 'R$ ' + pendente.toFixed(2).replace('.',',');
+  var elPg = document.getElementById('pagos-parciais');
+  if (elPg) {
+    elPg.innerHTML = (mesa.pagos || []).map(function(p, idx){
+      if (!p.avulso) return '';
+      return '<div class="tl"><span class="lab">✅ Já pago (' + p.pgtoNome + ')</span><span class="val">- R$ ' + p.valor.toFixed(2).replace('.',',') +
+        ' <button onclick="removerPagoParcial(' + idx + ')" title="Desfazer este pagamento" style="background:none;border:none;color:#ff6b6b;cursor:pointer;font-size:1em;padding:0 0 0 6px">✕</button></span></div>';
+    }).join('');
+  }
   calcTroco();
 }
 
@@ -964,21 +978,39 @@ function selPgto(p) {
     var el = document.getElementById('pb-' + x);
     if (el) el.classList.toggle('on', x === p);
   });
-  document.getElementById('troco-wrap').style.display = p === 'dinheiro' ? 'block' : 'none';
+  document.getElementById('troco-wrap').style.display = 'block';
+  document.getElementById('val-recebido').placeholder = p === 'dinheiro' ? 'Valor recebido (vazio = total)' : 'Valor pago agora (vazio = total)';
   calcTroco();
 }
 
 function calcTroco() {
-  if (state.pgto !== 'dinheiro') return;
   var mesa = state.mesas[state.mesaAtual];
   if (!mesa) return;
   var pendente = calcPendenteMesa(mesa);
   var rec = parseFloat(document.getElementById('val-recebido').value) || 0;
   var el = document.getElementById('troco-res');
-  if (rec > 0) {
-    var tr = rec - pendente;
-    el.textContent = tr >= 0 ? 'Troco: R$ ' + tr.toFixed(2).replace('.',',') : '⚠️ Falta R$ ' + Math.abs(tr).toFixed(2).replace('.',',');
+  var btn = document.querySelector('.btn-finalizar');
+  var parcial = rec > 0 && rec < pendente - 0.004;
+  if (parcial) {
+    el.textContent = 'Pagamento parcial — vai faltar R$ ' + (pendente - rec).toFixed(2).replace('.',',');
+  } else if (rec > 0 && state.pgto === 'dinheiro') {
+    el.textContent = 'Troco: R$ ' + (rec - pendente).toFixed(2).replace('.',',');
+  } else if (rec > pendente + 0.004) {
+    el.textContent = '⚠️ Valor maior que o total da mesa';
   } else { el.textContent = ''; }
+  if (btn) btn.textContent = parcial ? '💰 REGISTRAR R$ ' + rec.toFixed(2).replace('.',',') + ' (mesa continua aberta)' : '✅ FINALIZAR VENDA';
+}
+
+// Desfaz um pagamento parcial por valor (lancado errado)
+function removerPagoParcial(idx) {
+  var mesa = state.mesas[state.mesaAtual];
+  var p = mesa && mesa.pagos[idx];
+  if (!p || !p.avulso) return;
+  if (!confirm('Desfazer o pagamento de R$ ' + p.valor.toFixed(2).replace('.',',') + ' (' + p.pgtoNome + ')?')) return;
+  mesa.pagos.splice(idx, 1);
+  salvarMesas();
+  renderCart();
+  renderMesas();
 }
 
 // ======= DIVISÃO DE PAGAMENTO =======
@@ -1049,6 +1081,7 @@ function selDivPgto(p) {
 function calcDivTroco() {
   var mesa = state.mesas[state.mesaAtual];
   var sub = mesa.itens.filter(function(i){ return i._divSel; }).reduce(function(s,i){return s+i.preco*i.qty;},0);
+  sub = Math.min(sub, calcPendenteMesa(mesa));
   var rec = parseFloat(document.getElementById('div-val-rec').value) || 0;
   var el = document.getElementById('div-troco-res');
   if (rec > 0 && state.divPgto === 'dinheiro') {
@@ -1061,7 +1094,7 @@ function registrarPagamentoParcial() {
   var mesa = state.mesas[state.mesaAtual];
   var selecionados = mesa.itens.filter(function(i){ return i._divSel; });
   if (!selecionados.length) { alert('Selecione pelo menos um item!'); return; }
-  var sub = selecionados.reduce(function(s,i){return s+i.preco*i.qty;},0);
+  var sub = Math.min(selecionados.reduce(function(s,i){return s+i.preco*i.qty;},0), calcPendenteMesa(mesa));
   var rec = parseFloat(document.getElementById('div-val-rec').value) || 0;
   if (state.divPgto === 'dinheiro' && rec > 0 && rec < sub) { alert('Valor recebido insuficiente!'); return; }
   // registrar pagamento parcial
@@ -1239,8 +1272,27 @@ function finalizarVenda() {
   if (mesa.itens.length === 0 && mesa.pagos.length === 0) { alert('Mesa vazia!'); return; }
   if (pendente > 0) {
     var rec = parseFloat(document.getElementById('val-recebido').value) || 0;
-    if (state.pgto === 'dinheiro' && rec > 0 && rec < pendente) { alert('Valor recebido insuficiente!'); return; }
     var pgtoNomes = {dinheiro:'Dinheiro',pix:'PIX',debito:'Débito',credito:'Crédito'};
+    if (state.pgto !== 'dinheiro' && rec > pendente + 0.004) { alert('O valor digitado é maior que o total da mesa.'); return; }
+    // PAGAMENTO PARCIAL POR VALOR: registra o que entrou e a mesa continua aberta com o restante
+    if (rec > 0 && rec < pendente - 0.004) {
+      mesa.pagos.push({
+        itens: [],
+        avulso: true,
+        valor: rec,
+        pgto: state.pgto,
+        pgtoNome: pgtoNomes[state.pgto],
+        recebido: state.pgto === 'dinheiro' ? rec : 0,
+        troco: 0,
+        data: new Date().toISOString()
+      });
+      salvarMesas();
+      document.getElementById('val-recebido').value = '';
+      renderCart();
+      renderMesas();
+      mostrarToastRestante(calcPendenteMesa(mesa));
+      return;
+    }
     // registrar pagamento final dos itens restantes
     if (mesa.itens.length > 0) {
       mesa.pagos.push({
@@ -1254,7 +1306,14 @@ function finalizarVenda() {
       });
       mesa.itens = [];
     }
+  } else if (mesa.itens.length > 0) {
+    // conta ja quitada por pagamentos parciais: os itens restantes entram na venda junto do ultimo pagamento
+    if (!mesa.pagos.length) mesa.pagos.push({ itens: [], valor: 0, pgto: state.pgto, pgtoNome: {dinheiro:'Dinheiro',pix:'PIX',debito:'Débito',credito:'Crédito'}[state.pgto], recebido: 0, troco: 0, data: new Date().toISOString() });
+    var ult = mesa.pagos[mesa.pagos.length - 1];
+    ult.itens = (ult.itens || []).concat(JSON.parse(JSON.stringify(mesa.itens)));
+    mesa.itens = [];
   }
+  document.getElementById('val-recebido').value = '';
   var venda = registrarVendaMesa(mesa);
   mesa.itens = []; mesa.pagos = [];
   salvarMesas();
@@ -1413,9 +1472,9 @@ return '<div class="rc-it">' + item.qty + 'x ' + item.nome + addsComanda + (item
     mesa.pagos.map(function(p){
       return '<div style="font-size:.85em">✅ ' + p.pgtoNome + ': R$ ' + p.valor.toFixed(2).replace('.',',') + '</div>';
     }).join('') : '';
-  var total = calcTotalMesa(mesa);
+  var total = calcTotalMesa(mesa) + (reimpressao ? 0 : valorItensPagosMesa(mesa));
   var pago = mesa.pagos.reduce(function(s,p){return s+p.valor;},0);
-  var pendente = Math.max(0, total - pago);
+  var pendente = Math.max(0, Math.round((total - pago) * 100) / 100);
   return '<div class="recibo-print cozinha">' +
     '<div class="rc-center">' + ESTAB + ' - COMANDA' + (reimpressao ? ' (REIMPRESSÃO)' : '') + '</div>' +
     '<div class="rc-lin"><span class="rc-big">' + (mesa.consumo ? 'CONSUMO PRÓPRIO' : 'MESA ' + mesa.num) + '</span><span>' + agora + '</span></div>' +
