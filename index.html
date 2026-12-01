@@ -1469,14 +1469,16 @@ function gerarComandaHTML(mesa, reimpressao) {
   var agora = new Date().toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'});
   var _grpComanda = [];
 mesa.itens.forEach(function(item){
-var _ch = item.nome + '|' + (item.obs||'') + '|' + ((item.adicionais||[]).map(function(a){return a.nome;}).join(','));
+var _ch = item.nome + '|' + item.preco + '|' + (item.obs||'') + '|' + ((item.adicionais||[]).map(function(a){return a.nome;}).join(','));
 var _e = _grpComanda.find(function(g){ return g._ch === _ch; });
 if (_e) { _e.qty += (item.qty||1); }
 else { var _c = JSON.parse(JSON.stringify(item)); _c._ch = _ch; _c.qty = (item.qty||1); _grpComanda.push(_c); }
 });
 var itensHTML = _grpComanda.length > 0 ? _grpComanda.map(function(item){
 var addsComanda = (item.adicionais && item.adicionais.length) ? '<div>+ ' + item.adicionais.map(function(a){return a.nome;}).join(', ') + '</div>' : '';
-return '<div class="rc-it">' + item.qty + 'x ' + item.nome + addsComanda + (item.obs ? '<div>OBS: ' + item.obs + '</div>' : '') + '</div>';
+var _un = Number(item.preco) || 0, _rs = function(n){ return n.toFixed(2).replace('.',','); };
+return '<div class="rc-lin"><div class="rc-it">' + item.qty + 'x ' + item.nome + addsComanda + (item.obs ? '<div>OBS: ' + item.obs + '</div>' : '') +
+  (item.qty > 1 ? '<div>' + _rs(_un) + ' cada</div>' : '') + '</div><div>' + _rs(_un * item.qty) + '</div></div>';
 }).join('') : '<div>Sem itens pendentes</div>';
   var pagosHTML = mesa.pagos.length > 0 ?
     '<hr><div style="font-size:.9em"><strong>JÁ PAGO:</strong></div>' +
