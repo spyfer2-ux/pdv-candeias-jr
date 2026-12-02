@@ -1362,6 +1362,7 @@ function registrarVendaMesa(mesa) {
       pagamentos: venda.pagamentos,
       data: venda.data
     };
+    if (mesa && mesa.online) fbVenda.origem = 'whatsapp';   // pedido que chegou pela pagina de pedidos online
     window._pdvFirestore.addDoc(
       window._pdvFirestore.collection(window._pdvFirestore.db, 'pdv_vendas_candeiasjr'),
       fbVenda
