@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<!-- Pagina de pedidos online da Candeias Jr (link enviado pelo WhatsApp).
+     Le o cardapio que o PDV (index.html) publica no Firestore, grava o pedido em
+     pedidos_online_candeiasjr (o PDV recebe e imprime na cozinha) e abre o WhatsApp da loja com o resumo. -->
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#FFCF33">
+<meta name="robots" content="noindex">
+<title>Peça seu pastel | Candeias Jr</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --amarelo:#FFCF33; --amarelo-claro:#FFF1BF; --vermelho:#C0392B; --vermelho-escuro:#8E1A12;
+  --marrom:#2E1A10; --marrom-suave:#6B5446; --verde:#1F8A4C; --verde-escuro:#14592F; --papel:#FFFBEF; --linha:#EADFC2; --branco:#fff;
+  --fonte:'Baloo 2',ui-rounded,'Trebuchet MS','Segoe UI',system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{font-family:var(--fonte);font-weight:500;background:var(--papel);color:var(--marrom);line-height:1.35;font-size:17px;padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:none;background:none}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--marrom);outline-offset:2px}
+[hidden]{display:none!important}
+.conteudo{max-width:640px;margin:0 auto}
+
+/* letreiro da pastelaria: amarelo com letra vermelha */
+.letreiro{background:var(--amarelo);border-bottom:6px solid var(--vermelho);padding:16px 16px 14px}
+.letreiro .conteudo{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;align-items:center}
+.logo{width:68px;height:68px;object-fit:cover;border-radius:14px;background:var(--branco);grid-row:span 2}
+.letreiro h1{font-size:2rem;line-height:1;font-weight:800;color:var(--vermelho);letter-spacing:-.5px;align-self:end}
+.letreiro .sub{font-size:.98rem;color:var(--marrom);font-weight:600;line-height:1.2;align-self:start}
+.situacao{grid-column:1/-1;margin-top:10px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:.95rem;font-weight:600}
+.selo{display:inline-flex;align-items:center;gap:7px;padding:3px 12px 3px 10px;border-radius:999px;background:var(--branco);font-weight:700}
+.selo::before{content:'';width:10px;height:10px;border-radius:50%;background:var(--marrom-suave)}
+.selo.aberto{color:var(--verde)} .selo.aberto::before{background:var(--verde)}
+.selo.fechado{color:var(--vermelho-escuro)} .selo.fechado::before{background:var(--vermelho)}
+
+.aviso{margin:12px 16px 0;padding:12px 14px;border-radius:12px;background:var(--branco);border:2px solid var(--vermelho);font-weight:600;font-size:.98rem}
+.aviso.neutro{border-color:var(--linha)}
+.aviso a,.aviso button{color:var(--vermelho);font-weight:800;text-decoration:underline}
+
+/* busca + categorias (ficam presas no topo) */
+.faixa{position:sticky;top:0;z-index:5;background:var(--papel);padding:10px 0 8px;border-bottom:2px solid var(--linha)}
+.busca{display:block;width:calc(100% - 32px);margin:0 16px;padding:11px 14px;border:2px solid var(--linha);border-radius:12px;background:var(--branco);font-size:1rem;font-weight:600}
+.busca:focus{outline:none;border-color:var(--vermelho)}
+.cats{display:flex;gap:8px;overflow-x:auto;padding:10px 16px 2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.cats::-webkit-scrollbar{display:none}
+.cat{flex:none;padding:5px 14px;border-radius:999px;background:var(--branco);border:2px solid var(--linha);font-weight:700;font-size:.95rem;white-space:nowrap}
+.cat:active{background:var(--amarelo-claro)}
+
+/* tabela de precos: numero do sabor, nome, pontilhado, preco */
+.grupo{padding:6px 16px 4px;scroll-margin-top:128px}
+.grupo h2{display:inline-block;margin:16px 0 6px;padding:2px 14px 0;background:var(--vermelho);color:var(--branco);font-size:1.15rem;font-weight:800;border-radius:4px;transform:rotate(-1.2deg)}
+.sabor{display:grid;grid-template-columns:2.1em minmax(0,auto) minmax(12px,1fr) auto 34px;align-items:baseline;gap:8px;width:100%;text-align:left;padding:11px 0;border-bottom:1px solid var(--linha)}
+.sabor .num{text-align:center;font-weight:800;color:var(--vermelho);font-size:.95rem;font-variant-numeric:tabular-nums}
+.sabor .nome{font-weight:700;font-size:1.06rem;line-height:1.2}
+.sabor .pontos{border-bottom:3px dotted #d9caa2;height:.9em}
+.sabor .preco{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sabor .mais{align-self:center;width:34px;height:34px;border-radius:50%;background:var(--amarelo);color:var(--marrom);font-weight:800;font-size:1.3rem;display:grid;place-items:center;line-height:1}
+.sabor .mais.tem{background:var(--verde);color:var(--branco);font-size:1rem}
+.sabor:active .nome{color:var(--vermelho)}
+.vazio{padding:34px 16px;text-align:center;color:var(--marrom-suave);font-weight:600}
+.vazio button{display:inline-block;margin-top:12px;padding:10px 20px;border-radius:12px;background:var(--vermelho);color:var(--branco);font-weight:800}
+
+/* barra do pedido */
+.barra{position:fixed;left:0;right:0;bottom:0;z-index:8;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(to top,var(--papel) 70%,rgba(255,251,239,0))}
+.barra button{display:flex;justify-content:space-between;align-items:center;width:100%;max-width:608px;margin:0 auto;padding:14px 20px;border-radius:16px;background:var(--vermelho);color:var(--branco);font-weight:800;font-size:1.12rem;box-shadow:0 6px 0 var(--vermelho-escuro)}
+.barra button:active{transform:translateY(3px);box-shadow:0 3px 0 var(--vermelho-escuro)}
+.barra .qtd{display:inline-grid;place-items:center;min-width:1.7em;height:1.7em;margin-right:8px;border-radius:50%;background:var(--amarelo);color:var(--marrom);font-size:.95rem}
+
+/* folhas que sobem da base */
+.fundo{position:fixed;top:0;right:0;bottom:0;left:0;z-index:20;background:rgba(46,26,16,.55);display:none;align-items:flex-end;justify-content:center}
+.fundo.on{display:flex}
+.folha{background:var(--papel);width:100%;max-width:640px;max-height:92vh;max-height:92dvh;overflow-y:auto;border-radius:22px 22px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));animation:sobe .22s ease-out}
+@keyframes sobe{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.folha{animation:none}}
+.folha.com-pe{display:flex;flex-direction:column;overflow:hidden;padding:0}
+.folha-corpo{flex:1 1 auto;min-height:0;overflow-y:auto;padding:18px 16px 14px;-webkit-overflow-scrolling:touch}
+.folha-pe{flex:none;padding:10px 16px calc(16px + env(safe-area-inset-bottom));background:var(--papel);border-top:2px solid var(--linha)}
+.folha-pe .acao{margin-top:0}
+.linha-qtd{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+.linha-qtd h3{margin:0}
+.folha-topo{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px}
+.folha-topo h2{font-size:1.45rem;font-weight:800;line-height:1.1}
+.fechar{flex:none;width:38px;height:38px;border-radius:50%;background:var(--branco);border:2px solid var(--linha);font-weight:800;font-size:1.1rem}
+.preco-item{font-weight:800;color:var(--vermelho);font-size:1.15rem;margin-bottom:8px}
+.secao{margin-top:20px}
+.secao>h3{font-size:1.15rem;font-weight:800;margin-bottom:8px}
+.opcao{display:flex;align-items:center;gap:12px;padding:10px 12px;border:2px solid var(--linha);border-radius:12px;background:var(--branco);margin-bottom:8px;font-weight:700;cursor:pointer}
+.opcao input{width:22px;height:22px;accent-color:var(--vermelho);flex:none}
+.opcao .direita{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--marrom-suave)}
+.opcao.marcada{border-color:var(--vermelho);background:var(--amarelo-claro)}
+.opcao small{display:block;font-weight:600;color:var(--marrom-suave);line-height:1.2}
+.campo{display:block;margin-bottom:10px}
+.campo span{display:block;font-weight:700;font-size:.95rem;margin-bottom:3px}
+.campo input,.campo textarea,.campo select{width:100%;padding:11px 12px;border:2px solid var(--linha);border-radius:12px;background:var(--branco);font-size:1rem;font-weight:600}
+.campo input:focus,.campo textarea:focus,.campo select:focus{outline:none;border-color:var(--vermelho)}
+.campo textarea{min-height:64px;resize:vertical}
+.dupla{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dupla.num{grid-template-columns:2fr 1fr}
+.passos{display:flex;align-items:center;gap:6px}
+.passos button{width:42px;height:42px;border-radius:12px;background:var(--branco);border:2px solid var(--linha);font-weight:800;font-size:1.3rem;line-height:1}
+.passos output{min-width:2em;text-align:center;font-weight:800;font-size:1.15rem;font-variant-numeric:tabular-nums}
+.acao{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;margin-top:16px;padding:14px 20px;border-radius:16px;background:var(--vermelho);color:var(--branco);font-weight:800;font-size:1.1rem;box-shadow:0 5px 0 var(--vermelho-escuro)}
+.acao:active{transform:translateY(3px);box-shadow:0 2px 0 var(--vermelho-escuro)}
+.acao[disabled]{background:#b9aea0;box-shadow:0 5px 0 #8f8578;cursor:not-allowed}
+.acao.verde{background:var(--verde);box-shadow:0 5px 0 var(--verde-escuro);justify-content:center;text-decoration:none}
+.acao.claro{background:var(--branco);color:var(--marrom);border:2px solid var(--linha);box-shadow:none;justify-content:center}
+.linha-item{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--linha)}
+.linha-item .nome{font-weight:700;line-height:1.2}
+.linha-item .det{grid-column:1;font-size:.92rem;color:var(--marrom-suave);font-weight:600;line-height:1.25}
+.linha-item .valor{font-weight:800;font-variant-numeric:tabular-nums;text-align:right}
+.linha-item .passos{grid-column:1/-1;justify-content:flex-start;margin-top:4px}
+.linha-item .passos button{width:36px;height:36px;font-size:1.1rem}
+.linha-item .passos .tirar{margin-left:auto;font-weight:700;color:var(--vermelho);text-decoration:underline;width:auto;height:auto;border:none;background:none;font-size:.95rem}
+.conta{margin-top:6px}
+.conta div{display:flex;justify-content:space-between;padding:3px 0;font-weight:600;font-variant-numeric:tabular-nums}
+.conta .total{font-size:1.3rem;font-weight:800;border-top:2px solid var(--marrom);margin-top:6px;padding-top:8px}
+.erro{margin-top:12px;padding:10px 12px;border-radius:12px;background:#fde5e1;border:2px solid var(--vermelho);color:var(--vermelho-escuro);font-weight:700}
+.nota{font-size:.92rem;color:var(--marrom-suave);font-weight:600;margin-top:8px}
+
+/* tela do pedido enviado */
+.enviado{padding:22px 16px 30px}
+.enviado h2{font-size:1.9rem;font-weight:800;line-height:1.05;color:var(--vermelho)}
+.codigo{display:inline-block;margin-top:6px;padding:2px 14px 0;background:var(--amarelo);border-radius:6px;font-weight:800;font-size:1.25rem;font-variant-numeric:tabular-nums}
+.andamento{margin-top:16px;padding:14px;border-radius:14px;background:var(--branco);border:2px solid var(--linha);font-weight:700}
+.andamento.ok{border-color:var(--verde);color:var(--verde-escuro)}
+.andamento.ruim{border-color:var(--vermelho);color:var(--vermelho-escuro)}
+.pix{margin-top:14px;padding:14px;border-radius:14px;background:var(--amarelo-claro);border:2px dashed var(--marrom);font-weight:600}
+.pix b{display:block;font-size:1.15rem;word-break:break-all}
+.pix button{margin-top:8px;padding:8px 16px;border-radius:10px;background:var(--marrom);color:var(--branco);font-weight:800}
+.resumo{margin-top:16px;white-space:pre-wrap;font-size:.98rem;font-weight:600;background:var(--branco);border:2px solid var(--linha);border-radius:14px;padding:14px}
+@media (min-width:700px){body{font-size:18px}.letreiro h1{font-size:2.4rem}}
+</style>
+</head>
+<body>
+
+<header class="letreiro">
+  <div class="conteudo">
+    <img class="logo" src="https://spyfer2-ux.github.io/pdv-pastelaria/logo.png" alt="" width="68" height="68" onerror="this.remove()">
+    <h1 id="nome-loja">Candeias Jr</h1>
+    <p class="sub">Pastel frito na hora. Monte o pedido aqui e confirme pelo WhatsApp.</p>
+    <div class="situacao" id="situacao"><span class="selo">Carregando o cardápio…</span></div>
+  </div>
+</header>
+
+<div id="tela-cardapio">
+  <div class="conteudo"><div id="aviso-topo"></div></div>
+  <div class="faixa">
+    <div class="conteudo">
+      <input class="busca" id="busca" type="search" autocomplete="off" placeholder="Buscar sabor ou número" aria-label="Buscar sabor ou número">
+      <nav class="cats" id="cats" aria-label="Categorias"></nav>
+    </div>
+  </div>
+  <main class="conteudo" id="lista"><p class="vazio">Carregando…</p></main>
+  <div class="barra" id="barra" hidden>
+    <button type="button" id="btn-ver-pedido"><span><span class="qtd" id="barra-qtd">0</span>Ver pedido</span><span id="barra-total">R$ 0,00</span></button>
+  </div>
+</div>
+
+<!-- folha do item -->
+<div class="fundo" id="fundo-item" role="dialog" aria-modal="true" aria-labelledby="item-nome">
+  <section class="folha com-pe">
+    <div class="folha-corpo">
+      <div class="folha-topo"><h2 id="item-nome"></h2><button type="button" class="fechar" data-fechar aria-label="Fechar">✕</button></div>
+      <div class="preco-item" id="item-preco"></div>
+      <div class="secao linha-qtd">
+        <h3>Quantidade</h3>
+        <div class="passos"><button type="button" id="item-menos" aria-label="Diminuir">−</button><output id="item-qtd">1</output><button type="button" id="item-mais" aria-label="Aumentar">+</button></div>
+      </div>
+      <div class="secao">
+        <label class="campo"><span>Observação</span>
+          <textarea id="item-obs" maxlength="140" placeholder="Ex.: sem cebola, bem passado"></textarea></label>
+      </div>
+      <div class="secao" id="item-adds-secao" hidden>
+        <h3>Quer algum adicional?</h3>
+        <div id="item-adds"></div>
+      </div>
+    </div>
+    <div class="folha-pe"><button type="button" class="acao" id="item-adicionar"><span>Adicionar ao pedido</span><span id="item-total"></span></button></div>
+  </section>
+</div>
+
+<!-- folha do pedido -->
+<div class="fundo" id="fundo-pedido" role="dialog" aria-modal="true" aria-labelledby="pedido-titulo">
+  <section class="folha">
+    <div class="folha-topo"><h2 id="pedido-titulo">Seu pedido</h2><button type="button" class="fechar" data-fechar aria-label="Fechar">✕</button></div>
+    <div id="pedido-itens"></div>
+    <button type="button" class="acao claro" data-fechar style="margin-top:12px">Adicionar mais itens</button>
+
+    <div class="secao">
+      <h3>Como você quer receber?</h3>
+      <label class="opcao" id="op-retirada"><input type="radio" name="tipo" value="retirada"><span>Retirar na pastelaria<small id="txt-retirada"></small></span></label>
+      <label class="opcao" id="op-entrega"><input type="radio" name="tipo" value="entrega"><span>Entrega<small id="txt-entrega"></small></span><span class="direita" id="taxa-entrega"></span></label>
+      <div id="bloco-endereco" hidden>
+        <label class="campo"><span>CEP (opcional, preenche a rua)</span><input id="end-cep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="00000-000"></label>
+        <div class="dupla num">
+          <label class="campo"><span>Rua</span><input id="end-rua" autocomplete="address-line1" maxlength="80"></label>
+          <label class="campo"><span>Número</span><input id="end-numero" maxlength="10"></label>
+        </div>
+        <div class="dupla">
+          <label class="campo"><span>Bairro</span><input id="end-bairro" maxlength="50"></label>
+          <label class="campo"><span>Complemento</span><input id="end-complemento" maxlength="50" placeholder="Apto, bloco"></label>
+        </div>
+        <label class="campo"><span>Ponto de referência</span><input id="end-referencia" maxlength="80" placeholder="Opcional"></label>
+      </div>
+    </div>
+
+    <div class="secao">
+      <h3>Seus dados</h3>
+      <label class="campo"><span>Nome</span><input id="cli-nome" autocomplete="name" maxlength="60"></label>
+      <label class="campo"><span>WhatsApp com DDD</span><input id="cli-tel" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="16" placeholder="(11) 90000-0000"></label>
+      <p class="nota">Usamos seus dados só para preparar e entregar este pedido.</p>
+    </div>
+
+    <div class="secao">
+      <h3>Pagamento</h3>
+      <label class="opcao" id="op-pix"><input type="radio" name="pgto" value="pix"><span>PIX<small>A chave aparece assim que você enviar o pedido</small></span></label>
+      <label class="opcao" id="op-dinheiro"><input type="radio" name="pgto" value="dinheiro"><span>Dinheiro<small class="txt-na-hora">Pague na entrega ou na retirada</small></span></label>
+      <div id="bloco-troco" hidden><label class="campo"><span>Troco para quanto? (deixe vazio se não precisa)</span><input id="pg-troco" inputmode="decimal" maxlength="8" placeholder="Ex.: 100"></label></div>
+      <label class="opcao" id="op-cartao"><input type="radio" name="pgto" value="cartao"><span>Cartão na maquininha<small class="txt-na-hora">Pague na entrega ou na retirada</small></span></label>
+      <div id="bloco-cartao" hidden><label class="campo"><span>Débito ou crédito?</span><select id="pg-cartao"><option value="debito">Débito</option><option value="credito">Crédito</option></select></label></div>
+    </div>
+
+    <div class="secao">
+      <label class="campo"><span>Recado para a pastelaria (opcional)</span><textarea id="ped-obs" maxlength="200"></textarea></label>
+    </div>
+
+    <div class="secao conta" id="conta"></div>
+    <div class="erro" id="pedido-erro" hidden role="alert"></div>
+    <button type="button" class="acao" id="btn-enviar"><span>Enviar pedido</span><span id="enviar-total"></span></button>
+    <p class="nota">Ao enviar, o pedido vai direto para a cozinha. Depois é só confirmar pelo WhatsApp.</p>
+  </section>
+</div>
+
+<!-- pedido enviado -->
+<section class="conteudo enviado" id="tela-enviado" hidden>
+  <h2>Pedido enviado</h2>
+  <div class="codigo" id="env-codigo"></div>
+  <div class="andamento" id="env-andamento" role="status"></div>
+  <div class="pix" id="env-pix" hidden></div>
+  <a class="acao verde" id="env-whats" target="_blank" rel="noopener">Confirmar pelo WhatsApp</a>
+  <p class="nota" id="env-nota"></p>
+  <div class="resumo" id="env-resumo"></div>
+  <button type="button" class="acao claro" id="env-novo">Fazer outro pedido</button>
+</section>
+
+<script>
+/* ============================== Pedido online - Candeias Jr ============================== */
+(function(){
+  var S = { cardapio: null, config: null, status: null, offset: 0, carrinho: [], busca: '', item: null, enviando: false,
+            tentativa: null, enviadoVisivel: false, ultimo: null, ultimoStatus: '', erroCarga: '' };
+  var LS = { carrinho: 'cj_pedido_carrinho', dados: 'cj_pedido_dados', ultimo: 'cj_pedido_ultimo' };
+  var JANELA_ABERTO = 210000;   // a loja conta como aberta se o PDV deu sinal nos ultimos 3,5 minutos
+  var MAX_LINHAS = 40, MAX_QTD = 50;
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function cent(n){ return Math.round((Number(n) || 0) * 100) / 100; }
+  function num(n){ return cent(n).toFixed(2).replace('.', ','); }
+  function brl(n){ return 'R$ ' + num(n); }
+  function lerLS(k, d){ try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch(e){ return d; } }
+  function gravarLS(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
+  function apagarLS(k){ try { localStorage.removeItem(k); } catch(e){} }
+  function digitos(s){ return String(s == null ? '' : s).replace(/\D/g, ''); }
+  function limpo(s, max){ return String(s == null ? '' : s).replace(/[<>&"'`\\\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max); }
+  function agora(){ return Date.now() + S.offset; }
+  function telFmt(d){ d = digitos(d); if (d.length > 11) d = d.slice(-11); if (d.length <= 2) return d; if (d.length <= 6) return '(' + d.slice(0,2) + ') ' + d.slice(2); if (d.length <= 10) return '(' + d.slice(0,2) + ') ' + d.slice(2,6) + '-' + d.slice(6); return '(' + d.slice(0,2) + ') ' + d.slice(2,7) + '-' + d.slice(7); }
+  function cfg(){ return S.config || {}; }
+  function numeroWhats(){ var n = digitos(cfg().whatsapp); if (!n) return ''; return n.length <= 11 ? '55' + n : n; }
+
+  /* ---------- situacao da loja ---------- */
+  function sinalRecente(){ var st = S.status; return !!(st && st.vistoEm && (agora() - st.vistoEm) < JANELA_ABERTO); }
+  function lojaAberta(){ var st = S.status; return !!(S.config && st && st.aberto && !st.pausado && sinalRecente()); }
+  function motivoFechado(){
+    if (!S.config) return 'Os pedidos por aqui ainda não estão disponíveis.';
+    if (S.status && S.status.aberto && S.status.pausado && sinalRecente()) return 'Não estamos recebendo pedidos por aqui neste momento. Tente de novo em alguns minutos.';
+    return 'A pastelaria está fechada agora.' + (cfg().horario ? ' Atendimento: ' + cfg().horario + '.' : '');
+  }
+  function renderSituacao(){
+    var el = $('situacao');
+    if (!S.cardapio && !S.config) return;
+    var ab = lojaAberta(), c = cfg(), partes = [];
+    partes.push('<span class="selo ' + (ab ? 'aberto' : 'fechado') + '">' + (ab ? 'Aberto agora' : 'Fechado agora') + '</span>');
+    if (c.retirada && c.retirada.ativa) partes.push('<span>Retirada em cerca de ' + esc(c.retirada.tempo || 20) + ' min</span>');
+    if (c.entrega && c.entrega.ativa) partes.push('<span>Entrega em cerca de ' + esc(c.entrega.tempo || 45) + ' min' + (Number(c.entrega.taxa) > 0 ? ', taxa de ' + brl(c.entrega.taxa) : '') + '</span>');
+    el.innerHTML = partes.join('');
+    var av = $('aviso-topo'), html = '';
+    if (!ab) html += '<div class="aviso">' + esc(motivoFechado()) + (S.config ? ' Você pode ver o cardápio e deixar o pedido montado.' : '') +
+      (numeroWhats() ? ' <a href="https://wa.me/' + numeroWhats() + '" target="_blank" rel="noopener">Chamar no WhatsApp</a>' : '') + '</div>';
+    if (c.aviso) html += '<div class="aviso neutro">' + esc(c.aviso) + '</div>';
+    av.innerHTML = html;
+    atualizarEnviar();
+  }
+
+  /* ---------- cardapio ---------- */
+  function produtos(){
+    var ocultas = cfg().catsOcultas || [];
+    return ((S.cardapio && S.cardapio.produtos) || []).filter(function(p){ return p && p.nome && p.id != null && ocultas.indexOf(p.cat) < 0; });
+  }
+  function prodPorId(id){ var ps = produtos(); for (var i = 0; i < ps.length; i++) if (String(ps[i].id) === String(id)) return ps[i]; return null; }
+  function adicionaisDe(p){
+    var c = S.cardapio || {}, porProd = (c.adicionaisProd || {})[String(p.id)];
+    if (porProd && porProd.length) return porProd;
+    if ((c.catsAdicionais || []).indexOf(p.cat) >= 0) return c.adicionais || [];
+    return [];
+  }
+  function categorias(){ var cs = []; produtos().forEach(function(p){ if (cs.indexOf(p.cat) < 0) cs.push(p.cat); }); return cs; }
+  function qtdNoCarrinho(id){ return S.carrinho.reduce(function(s, i){ return s + (String(i.id) === String(id) ? i.qty : 0); }, 0); }
+  function linhaSabor(p){
+    var q = qtdNoCarrinho(p.id);
+    return '<button type="button" class="sabor" data-id="' + esc(p.id) + '">' +
+      '<span class="num">' + (Number(p.id) < 1000 ? esc(p.id) : '') + '</span>' +
+      '<span class="nome">' + esc(p.nome) + '</span><span class="pontos" aria-hidden="true"></span>' +
+      '<span class="preco">' + num(p.preco) + '</span>' +
+      '<span class="mais' + (q ? ' tem' : '') + '" aria-hidden="true">' + (q ? q : '+') + '</span></button>';
+  }
+  function renderLista(){
+    var el = $('lista'), ps = produtos(), b = S.busca.trim().toLowerCase();
+    if (!S.cardapio) { el.innerHTML = '<p class="vazio">' + (S.erroCarga ? esc(S.erroCarga) + '<br><button type="button" id="btn-recarregar">Tentar de novo</button>' : 'Carregando…') + '</p>'; return; }
+    if (!ps.length) { el.innerHTML = '<p class="vazio">O cardápio ainda não foi publicado.</p>'; $('cats').innerHTML = ''; return; }
+    if (b) {
+      var achados = ps.filter(function(p){ return p.nome.toLowerCase().indexOf(b) >= 0 || String(p.id) === b || String(p.cat || '').toLowerCase().indexOf(b) >= 0; });
+      el.innerHTML = achados.length ? '<section class="grupo">' + achados.map(linhaSabor).join('') + '</section>' : '<p class="vazio">Nenhum sabor encontrado para “' + esc(S.busca.trim()) + '”.</p>';
+      return;
+    }
+    el.innerHTML = categorias().map(function(c, k){
+      return '<section class="grupo" id="cat-' + k + '"><h2>' + esc(c) + '</h2>' + ps.filter(function(p){ return p.cat === c; }).map(linhaSabor).join('') + '</section>';
+    }).join('');
+  }
+  function renderCats(){
+    $('cats').innerHTML = categorias().map(function(c, k){ return '<button type="button" class="cat" data-cat="' + k + '">' + esc(c) + '</button>'; }).join('');
+  }
+
+  /* ---------- carrinho ---------- */
+  function subtotal(){ return cent(S.carrinho.reduce(function(s, i){ return s + i.preco * i.qty; }, 0)); }
+  function marcado(nome){ var r = document.querySelector('input[name=' + nome + ']:checked'); return r ? r.value : ''; }
+  function tipoAtual(){ return marcado('tipo'); }
+  function pgtoAtual(){ return marcado('pgto'); }
+  function taxa(){ var c = cfg(); return (tipoAtual() === 'entrega' && c.entrega) ? cent(c.entrega.taxa) : 0; }
+  function total(){ return cent(subtotal() + taxa()); }
+  function salvarCarrinho(){ gravarLS(LS.carrinho, S.carrinho); }
+  function renderBarra(){
+    var n = S.carrinho.reduce(function(s, i){ return s + i.qty; }, 0);
+    $('barra').hidden = !n || S.enviadoVisivel;
+    $('barra-qtd').textContent = n;
+    $('barra-total').textContent = brl(subtotal());
+  }
+  function detalhes(i){
+    var d = [];
+    if (i.adicionais && i.adicionais.length) d.push('+ ' + i.adicionais.map(function(a){ return a.nome; }).join(', '));
+    if (i.obs) d.push('Obs.: ' + i.obs);
+    return d;
+  }
+  function renderPedido(){
+    var el = $('pedido-itens');
+    if (!S.carrinho.length) el.innerHTML = '<p class="vazio">Seu pedido está vazio.</p>';
+    else el.innerHTML = S.carrinho.map(function(i, k){
+      return '<div class="linha-item"><div class="nome">' + esc(i.nome) + '</div><div class="valor">' + brl(i.preco * i.qty) + '</div>' +
+        detalhes(i).map(function(t){ return '<div class="det">' + esc(t) + '</div>'; }).join('') +
+        '<div class="passos"><button type="button" data-menos="' + k + '" aria-label="Diminuir">−</button><output>' + i.qty + '</output><button type="button" data-mais="' + k + '" aria-label="Aumentar">+</button>' +
+        '<button type="button" class="tirar" data-tirar="' + k + '">Tirar</button></div></div>';
+    }).join('');
+    renderConta();
+  }
+  function renderConta(){
+    var t = tipoAtual(), p = pgtoAtual(), linhas = '<div><span>Itens</span><span>' + brl(subtotal()) + '</span></div>';
+    if (t === 'entrega') linhas += '<div><span>Entrega</span><span>' + (taxa() > 0 ? brl(taxa()) : 'Grátis') + '</span></div>';
+    linhas += '<div class="total"><span>Total</span><span>' + brl(total()) + '</span></div>';
+    $('conta').innerHTML = linhas;
+    $('enviar-total').textContent = brl(total());
+    $('bloco-endereco').hidden = t !== 'entrega';
+    $('bloco-troco').hidden = p !== 'dinheiro';
+    $('bloco-cartao').hidden = p !== 'cartao';
+    var naHora = t === 'entrega' ? 'Pague na entrega' : (t === 'retirada' ? 'Pague na retirada' : 'Pague na entrega ou na retirada');
+    Array.prototype.forEach.call(document.querySelectorAll('.txt-na-hora'), function(el){ el.textContent = naHora; });
+    Array.prototype.forEach.call(document.querySelectorAll('#fundo-pedido .opcao'), function(o){ var i = o.querySelector('input'); o.classList.toggle('marcada', !!(i && i.checked)); });
+    atualizarEnviar();
+  }
+  function atualizarEnviar(){
+    var b = $('btn-enviar'); if (!b) return;
+    b.disabled = S.enviando || !S.carrinho.length || !lojaAberta();
+    b.firstElementChild.textContent = S.enviando ? 'Enviando…' : (lojaAberta() ? 'Enviar pedido' : 'Fechado agora');
+  }
+  function marcar(nome, valor){ Array.prototype.forEach.call(document.querySelectorAll('input[name=' + nome + ']'), function(r){ r.checked = r.value === valor; }); }
+  function aplicarConfigNoFormulario(){
+    var c = cfg(), ret = !!(c.retirada && c.retirada.ativa), ent = !!(c.entrega && c.entrega.ativa), pg = c.pagamentos || {};
+    $('op-retirada').hidden = !ret; $('op-entrega').hidden = !ent;
+    $('txt-retirada').textContent = c.endereco || '';
+    var obsEnt = [];
+    if (ent && Number(c.entrega.minimo) > 0) obsEnt.push('Pedido mínimo de ' + brl(c.entrega.minimo));
+    if (ent && c.entrega.area) obsEnt.push(c.entrega.area);
+    $('txt-entrega').textContent = obsEnt.join('. ');
+    $('taxa-entrega').textContent = ent ? (Number(c.entrega.taxa) > 0 ? '+ ' + num(c.entrega.taxa) : 'Grátis') : '';
+    $('op-pix').hidden = !pg.pix; $('op-dinheiro').hidden = !pg.dinheiro; $('op-cartao').hidden = !pg.cartao;
+    var t = tipoAtual();
+    if (!t || (t === 'retirada' && !ret) || (t === 'entrega' && !ent)) marcar('tipo', ret ? 'retirada' : (ent ? 'entrega' : ''));
+    var p = pgtoAtual();
+    if (p && !pg[p]) marcar('pgto', '');
+    $('nome-loja').textContent = c.loja || 'Candeias Jr';
+    document.title = 'Peça seu pastel | ' + (c.loja || 'Candeias Jr');
+  }
+
+  /* ---------- folha do item ---------- */
+  function abrirFolha(id){ $(id).classList.add('on'); document.body.style.overflow = 'hidden'; var f = $(id).querySelector('.folha-corpo') || $(id).querySelector('.folha'); if (f) f.scrollTop = 0; }
+  function fecharFolhas(){ Array.prototype.forEach.call(document.querySelectorAll('.fundo.on'), function(f){ f.classList.remove('on'); }); document.body.style.overflow = ''; }
+  function precoItem(){ var it = S.item; return cent(it.base + it.adds.reduce(function(s, a){ return s + (Number(a.preco) || 0); }, 0)); }
+  function renderItemTotal(){ $('item-qtd').textContent = S.item.qty; $('item-total').textContent = brl(precoItem() * S.item.qty); }
+  function abrirItem(id){
+    var p = prodPorId(id); if (!p) return;
+    S.item = { id: p.id, nome: p.nome, base: cent(p.preco), qty: 1, adds: [], lista: adicionaisDe(p) };
+    $('item-nome').textContent = p.nome;
+    $('item-preco').textContent = brl(p.preco);
+    $('item-obs').value = '';
+    $('item-adds-secao').hidden = !S.item.lista.length;
+    $('item-adds').innerHTML = S.item.lista.map(function(a, k){
+      return '<label class="opcao"><input type="checkbox" data-add="' + k + '"><span>' + esc(a.nome) + '</span><span class="direita">+ ' + num(a.preco) + '</span></label>';
+    }).join('');
+    renderItemTotal();
+    abrirFolha('fundo-item');
+  }
+  function adicionarItem(){
+    var it = S.item; if (!it) return;
+    var obs = limpo($('item-obs').value, 140), adds = it.adds.map(function(a){ return { nome: a.nome, preco: cent(a.preco) }; });
+    var chave = it.id + '|' + adds.map(function(a){ return a.nome; }).join(',') + '|' + obs;
+    var ja = null; S.carrinho.forEach(function(i){ if (i.chave === chave) ja = i; });
+    if (ja) ja.qty = Math.min(MAX_QTD, ja.qty + it.qty);
+    else if (S.carrinho.length >= MAX_LINHAS) { alert('Seu pedido já tem muitos itens diferentes. Para pedidos grandes, fale com a gente pelo WhatsApp.'); return; }
+    else S.carrinho.push({ chave: chave, id: it.id, nome: it.nome, preco: precoItem(), qty: it.qty, obs: obs, adicionais: adds });
+    salvarCarrinho(); fecharFolhas(); renderLista(); renderBarra();
+  }
+
+  /* ---------- dados do cliente ---------- */
+  var CAMPOS = ['cli-nome','cli-tel','end-cep','end-rua','end-numero','end-bairro','end-complemento','end-referencia'];
+  function guardarDados(){
+    var d = { tipo: tipoAtual(), pgto: pgtoAtual(), cartao: $('pg-cartao').value };
+    CAMPOS.forEach(function(c){ d[c] = $(c).value; });
+    gravarLS(LS.dados, d);
+  }
+  function restaurarDados(){
+    var d = lerLS(LS.dados, {});
+    CAMPOS.forEach(function(c){ if (d[c]) $(c).value = String(d[c]).slice(0, 80); });
+    if (d.cartao === 'credito') $('pg-cartao').value = 'credito';
+    marcar('tipo', d.tipo || ''); marcar('pgto', d.pgto || '');
+  }
+  function buscarCep(){
+    var cep = digitos($('end-cep').value); if (cep.length !== 8) return;
+    fetch('https://viacep.com.br/ws/' + cep + '/json/').then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+      if (!d || d.erro) return;
+      if (d.logradouro && !$('end-rua').value) $('end-rua').value = d.logradouro;
+      if (d.bairro && !$('end-bairro').value) $('end-bairro').value = d.bairro;
+      guardarDados(); if (!$('end-numero').value) $('end-numero').focus();
+    }).catch(function(){});
+  }
+
+  /* ---------- enviar ---------- */
+  function lerValor(s){ s = String(s || '').replace(/[R$\s]/g, ''); if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.'); return cent(parseFloat(s)); }
+  function validar(){
+    var c = cfg(), t = tipoAtual(), p = pgtoAtual();
+    if (!S.carrinho.length) return 'Seu pedido está vazio.';
+    if (!lojaAberta()) return motivoFechado();
+    if (!t) return 'Escolha se você vai retirar ou receber em casa.';
+    if (t === 'entrega') {
+      if (Number(c.entrega.minimo) > 0 && subtotal() < Number(c.entrega.minimo)) return 'Para entrega, o pedido mínimo é de ' + brl(c.entrega.minimo) + ' em itens. Faltam ' + brl(c.entrega.minimo - subtotal()) + '.';
+      if (limpo($('end-rua').value, 80).length < 3) return 'Preencha a rua da entrega.';
+      if (!limpo($('end-numero').value, 10)) return 'Preencha o número do endereço.';
+      if (limpo($('end-bairro').value, 50).length < 2) return 'Preencha o bairro.';
+    }
+    if (limpo($('cli-nome').value, 60).length < 2) return 'Preencha seu nome.';
+    var tel = digitos($('cli-tel').value);
+    if (tel.length < 10 || tel.length > 11) return 'Preencha seu WhatsApp com DDD, por exemplo (11) 90000-0000.';
+    if (!p) return 'Escolha a forma de pagamento.';
+    if (p === 'dinheiro' && $('pg-troco').value.trim()) { var tr = lerValor($('pg-troco').value); if (!(tr >= total())) return 'O troco precisa ser para um valor igual ou maior que o total (' + brl(total()) + ').'; if (tr > 9999) return 'Confira o valor do troco.'; }
+    if (total() >= 5000) return 'Para pedidos deste tamanho, fale com a gente pelo WhatsApp.';
+    return '';
+  }
+  // O pedido vai com todos os campos de tamanho limitado (as Regras do Firestore conferem cada um)
+  function montarPedido(){
+    var t = tipoAtual(), p = pgtoAtual(), ent = t === 'entrega', troco = (p === 'dinheiro' && $('pg-troco').value.trim()) ? lerValor($('pg-troco').value) : 0;
+    return {
+      v: 1, codigo: '', status: 'novo',
+      cliente: { nome: limpo($('cli-nome').value, 60), tel: digitos($('cli-tel').value) },
+      tipo: t,
+      endereco: { cep: ent ? digitos($('end-cep').value).slice(0, 8) : '', rua: ent ? limpo($('end-rua').value, 80) : '', numero: ent ? limpo($('end-numero').value, 10) : '',
+                  bairro: ent ? limpo($('end-bairro').value, 50) : '', complemento: ent ? limpo($('end-complemento').value, 50) : '', referencia: ent ? limpo($('end-referencia').value, 80) : '' },
+      itens: JSON.stringify(S.carrinho.map(function(i){ return { i: i.id, n: i.nome, p: cent(i.preco), q: i.qty, o: i.obs || '', a: (i.adicionais || []).map(function(a){ return { n: a.nome, p: cent(a.preco) }; }) }; })),
+      subtotal: subtotal(), taxaEntrega: taxa(), total: total(),
+      pagamento: { forma: p, trocoPara: troco, cartao: p === 'cartao' ? $('pg-cartao').value : '' },
+      obs: limpo($('ped-obs').value, 200)
+    };
+  }
+  function textoPagamento(pg){
+    if (pg.forma === 'pix') return 'PIX';
+    if (pg.forma === 'dinheiro') return 'Dinheiro' + (pg.trocoPara > 0 ? ' (troco para ' + brl(pg.trocoPara) + ')' : ' (sem troco)');
+    return 'Cartão de ' + (pg.cartao === 'credito' ? 'crédito' : 'débito') + ' na maquininha';
+  }
+  function textoEndereco(e){ return e.rua + ', ' + e.numero + ' - ' + e.bairro + (e.complemento ? ' (' + e.complemento + ')' : '') + (e.referencia ? ' | Ref.: ' + e.referencia : ''); }
+  function resumoTexto(ped, itens){
+    var L = ['*Pedido #' + ped.codigo + '* - ' + (cfg().loja || 'Candeias Jr'), ''];
+    L.push('Nome: ' + ped.cliente.nome);
+    L.push('WhatsApp: ' + telFmt(ped.cliente.tel));
+    L.push(ped.tipo === 'entrega' ? 'Entrega: ' + textoEndereco(ped.endereco) : 'Retirada na pastelaria');
+    L.push('');
+    itens.forEach(function(i){
+      L.push(i.qty + 'x ' + i.nome + ' - ' + brl(i.preco * i.qty));
+      if (i.adicionais && i.adicionais.length) L.push('   + ' + i.adicionais.map(function(a){ return a.nome; }).join(', '));
+      if (i.obs) L.push('   Obs.: ' + i.obs);
+    });
+    L.push('');
+    if (ped.tipo === 'entrega') { L.push('Itens: ' + brl(ped.subtotal)); L.push('Entrega: ' + (ped.taxaEntrega > 0 ? brl(ped.taxaEntrega) : 'grátis')); }
+    L.push('*Total: ' + brl(ped.total) + '*');
+    L.push('Pagamento: ' + textoPagamento(ped.pagamento));
+    if (ped.obs) L.push('Recado: ' + ped.obs);
+    return L.join('\n');
+  }
+  function mostrarErro(msg){ var e = $('pedido-erro'); e.textContent = msg; e.hidden = !msg; if (msg) e.scrollIntoView({ block: 'center' }); }
+  function enviar(){
+    if (S.enviando) return;
+    var erro = validar(); mostrarErro(erro); if (erro) return;
+    var ped = montarPedido();
+    if (ped.itens.length > 8500) { mostrarErro('Seu pedido ficou grande demais para enviar por aqui. Tire alguns itens ou fale com a gente pelo WhatsApp.'); return; }
+    if (!window.LojaDB) { mostrarErro('Sem conexão com a pastelaria. Confira sua internet e tente de novo.'); return; }
+    // mesma tentativa (mesmo pedido) = mesmo documento: tocar de novo depois de uma falha de internet nao duplica o pedido
+    var assinatura = JSON.stringify(ped);
+    if (!S.tentativa || S.tentativa.assinatura !== assinatura) S.tentativa = { id: window.LojaDB.novoId(), codigo: String(Math.floor(1000 + Math.random() * 9000)), assinatura: assinatura };
+    ped.codigo = S.tentativa.codigo;
+    var id = S.tentativa.id, itens = JSON.parse(JSON.stringify(S.carrinho));
+    S.enviando = true; atualizarEnviar(); guardarDados();
+    window.LojaDB.enviarPedido(id, ped).then(function(){
+      S.enviando = false; mostrarErro('');
+      var texto = resumoTexto(ped, itens), nW = numeroWhats();
+      var ult = { id: id, quando: Date.now(), codigo: ped.codigo, total: ped.total, forma: ped.pagamento.forma, texto: texto,
+                  whats: nW ? 'https://wa.me/' + nW + '?text=' + encodeURIComponent(texto + (ped.pagamento.forma === 'pix' ? '\n\nVou enviar o comprovante do PIX por aqui.' : '')) : '',
+                  pix: (ped.pagamento.forma === 'pix' && cfg().pix && cfg().pix.chave) ? { chave: String(cfg().pix.chave), nome: String(cfg().pix.nome || '') } : null };
+      gravarLS(LS.ultimo, ult);
+      S.carrinho = []; salvarCarrinho(); S.tentativa = null; $('ped-obs').value = ''; $('pg-troco').value = '';
+      fecharFolhas(); mostrarEnviado(ult);
+    }).catch(function(e){
+      S.enviando = false; atualizarEnviar();
+      if (e && e.code === 'permission-denied') { mostrarErro('A pastelaria não está recebendo pedidos por aqui agora. Fale com a gente pelo WhatsApp.'); if (window.LojaDB.atualizar) window.LojaDB.atualizar(); }
+      else mostrarErro('Não consegui enviar o pedido. Confira sua internet e toque em "Enviar pedido" de novo.');
+    });
+  }
+
+  /* ---------- pedido enviado: acompanha a confirmacao da loja ---------- */
+  var relogioPedido = null;
+  function mostrarEnviado(ult){
+    S.enviadoVisivel = true; S.ultimo = ult;
+    $('tela-cardapio').hidden = true; $('tela-enviado').hidden = false; window.scrollTo(0, 0);
+    $('env-codigo').textContent = 'Pedido #' + ult.codigo;
+    $('env-resumo').textContent = String(ult.texto || '').replace(/\*/g, '');
+    var px = $('env-pix');
+    if (ult.pix && ult.pix.chave) {
+      px.hidden = false;
+      px.innerHTML = 'Pague ' + esc(brl(ult.total)) + ' no PIX para a chave:<b id="pix-chave">' + esc(ult.pix.chave) + '</b>' + (ult.pix.nome ? 'Recebedor: ' + esc(ult.pix.nome) + '<br>' : '') + '<button type="button" id="pix-copiar">Copiar chave</button>';
+    } else if (ult.forma === 'pix') { px.hidden = false; px.textContent = 'A pastelaria vai enviar a chave PIX pelo WhatsApp.'; }
+    else px.hidden = true;
+    var w = $('env-whats');
+    if (ult.whats) { w.hidden = false; w.href = ult.whats; $('env-nota').textContent = 'Toque no botão verde e envie a mensagem que já vem pronta. É por ali que a pastelaria fala com você' + (ult.forma === 'pix' ? ' e recebe o comprovante do PIX.' : '.'); }
+    else { w.hidden = true; $('env-nota').textContent = ''; }
+    andamento('novo');
+    acompanhar();
+  }
+  function andamento(st){
+    S.ultimoStatus = st;
+    var el = $('env-andamento'), cls = '', txt, quando = (S.ultimo && S.ultimo.quando) || Date.now();
+    if (st === 'recebido' || st === 'finalizado') { cls = 'ok'; txt = 'A pastelaria recebeu seu pedido. Ele já está na cozinha.'; }
+    else if (st === 'cancelado') { cls = 'ruim'; txt = 'A pastelaria cancelou este pedido. Fale com a gente pelo WhatsApp.'; }
+    else if (st === 'expirado') { cls = 'ruim'; txt = 'A pastelaria não conseguiu receber este pedido. Fale com a gente pelo WhatsApp.'; }
+    else if (Date.now() - quando > 90000) { cls = 'ruim'; txt = 'A pastelaria ainda não confirmou o pedido. Confirme pelo WhatsApp para garantir.'; }
+    else txt = 'Enviando para a cozinha…';
+    el.className = 'andamento ' + cls; el.textContent = txt;
+  }
+  // consulta o pedido: rapido no comeco, depois mais devagar; para quando a pagina fica escondida
+  function acompanhar(){
+    clearTimeout(relogioPedido);
+    var ult = S.ultimo; if (!ult || !S.enviadoVisivel || document.hidden) return;
+    var idade = Date.now() - ult.quando, st = S.ultimoStatus;
+    if (st === 'cancelado' || st === 'expirado' || st === 'finalizado' || idade > 3 * 3600000) return;
+    var espera = st === 'novo' ? (idade < 30000 ? 3000 : (idade < 180000 ? 8000 : 30000)) : 45000;
+    function proxima(){ relogioPedido = setTimeout(acompanhar, espera); }
+    if (!window.LojaDB) { proxima(); return; }
+    window.LojaDB.statusPedido(ult.id).then(function(s){ if (S.ultimo === ult) andamento(s || S.ultimoStatus || 'novo'); proxima(); }, function(){ if (S.ultimo === ult) andamento(S.ultimoStatus || 'novo'); proxima(); });
+  }
+  function novoPedido(){
+    clearTimeout(relogioPedido);
+    apagarLS(LS.ultimo); S.enviadoVisivel = false; S.ultimo = null;
+    $('tela-enviado').hidden = true; $('tela-cardapio').hidden = false; window.scrollTo(0, 0);
+    renderLista(); renderBarra(); renderSituacao();
+  }
+
+  /* ---------- eventos ---------- */
+  document.addEventListener('click', function(ev){
+    var t = ev.target, b;
+    if (!t.closest) return;
+    if ((b = t.closest('.sabor'))) { abrirItem(b.getAttribute('data-id')); return; }
+    if ((b = t.closest('.cat'))) { var s = $('cat-' + b.getAttribute('data-cat')); if (s) s.scrollIntoView({ block: 'start' }); return; }
+    if (t.id === 'btn-recarregar') { location.reload(); return; }
+    if (t.closest('[data-fechar]') || (t.classList && t.classList.contains('fundo'))) { fecharFolhas(); return; }
+    if (t.id === 'pix-copiar') { var ch = $('pix-chave').textContent; (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(ch) : Promise.reject()).then(function(){ t.textContent = 'Chave copiada'; }, function(){ t.textContent = 'Copie a chave acima'; }); return; }
+    if ((b = t.closest('[data-mais]'))) { var i1 = S.carrinho[+b.getAttribute('data-mais')]; if (i1) i1.qty = Math.min(MAX_QTD, i1.qty + 1); }
+    else if ((b = t.closest('[data-menos]'))) { var k = +b.getAttribute('data-menos'), i2 = S.carrinho[k]; if (i2) { i2.qty--; if (i2.qty <= 0) S.carrinho.splice(k, 1); } }
+    else if ((b = t.closest('[data-tirar]'))) { S.carrinho.splice(+b.getAttribute('data-tirar'), 1); }
+    else return;
+    salvarCarrinho(); renderPedido(); renderLista(); renderBarra();
+    if (!S.carrinho.length) fecharFolhas();
+  });
+  $('busca').addEventListener('input', function(){ S.busca = this.value; renderLista(); });
+  $('btn-ver-pedido').addEventListener('click', function(){ mostrarErro(''); aplicarConfigNoFormulario(); renderPedido(); abrirFolha('fundo-pedido'); });
+  $('item-mais').addEventListener('click', function(){ S.item.qty = Math.min(MAX_QTD, S.item.qty + 1); renderItemTotal(); });
+  $('item-menos').addEventListener('click', function(){ S.item.qty = Math.max(1, S.item.qty - 1); renderItemTotal(); });
+  $('item-adds').addEventListener('change', function(){
+    S.item.adds = [];
+    Array.prototype.forEach.call(this.querySelectorAll('input'), function(c){ if (c.checked) S.item.adds.push(S.item.lista[+c.getAttribute('data-add')]); c.parentNode.classList.toggle('marcada', c.checked); });
+    renderItemTotal();
+  });
+  $('item-adicionar').addEventListener('click', adicionarItem);
+  $('btn-enviar').addEventListener('click', enviar);
+  $('env-novo').addEventListener('click', novoPedido);
+  $('fundo-pedido').addEventListener('change', function(){ renderConta(); guardarDados(); });
+  $('fundo-pedido').addEventListener('input', function(ev){
+    if (ev.target.id === 'cli-tel') ev.target.value = telFmt(ev.target.value);
+    if (ev.target.id === 'end-cep') { var d = digitos(ev.target.value).slice(0, 8); ev.target.value = d.length > 5 ? d.slice(0, 5) + '-' + d.slice(5) : d; if (d.length === 8) buscarCep(); }
+  });
+  document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') fecharFolhas(); });
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden) { acompanhar(); renderSituacao(); } });
+
+  /* ---------- carga ---------- */
+  function reconciliarCarrinho(){
+    // tira do carrinho guardado o que saiu do cardapio e atualiza precos que mudaram
+    S.carrinho = S.carrinho.filter(function(i){
+      var p = prodPorId(i.id); if (!p) return false;
+      var lista = adicionaisDe(p), ok = true, soma = cent(p.preco);
+      (i.adicionais || []).forEach(function(a){ var x = null; lista.forEach(function(y){ if (y.nome === a.nome) x = y; }); if (!x) ok = false; else { a.preco = cent(x.preco); soma += cent(x.preco); } });
+      if (!ok) return false;
+      i.nome = p.nome; i.preco = cent(soma); i.qty = Math.max(1, Math.min(MAX_QTD, Math.round(Number(i.qty) || 1))); i.obs = limpo(i.obs, 140);
+      return true;
+    }).slice(0, MAX_LINHAS);
+    salvarCarrinho();
+  }
+  function redesenhar(){
+    reconciliarCarrinho(); renderCats(); renderLista(); renderBarra();
+    if ($('fundo-pedido').classList.contains('on')) { aplicarConfigNoFormulario(); renderPedido(); }
+  }
+  window.PedidoApp = {
+    // a parte de baixo (ligacao com o Firestore) entrega aqui o que leu
+    receber: function(tipo, dados){
+      if (tipo === 'loja') { S.erroCarga = ''; S.config = dados.config; S.cardapio = dados.cardapio || { produtos: [] }; aplicarConfigNoFormulario(); redesenhar(); }
+      if (tipo === 'status') S.status = dados;
+      if (tipo === 'offset') S.offset = Number(dados) || 0;
+      // a hora do ultimo sinal do PDV vem do servidor: se o relogio deste aparelho estiver atrasado, acerta por ela
+      if (S.status && S.status.vistoEm && agora() < S.status.vistoEm) S.offset = S.status.vistoEm - Date.now();
+      if (tipo === 'erro') { if (!S.cardapio) { S.erroCarga = dados; renderLista(); $('situacao').innerHTML = '<span class="selo fechado">Sem conexão</span>'; } return; }
+      renderSituacao();
+    },
+    pronto: function(){
+      var ult = lerLS(LS.ultimo, null);
+      if (ult && ult.id && ult.codigo && Date.now() - ult.quando < 3 * 3600000) mostrarEnviado(ult);
+    }
+  };
+  S.carrinho = (lerLS(LS.carrinho, []) || []).filter(function(i){ return i && i.id != null && i.nome; });
+  restaurarDados();
+  setInterval(renderSituacao, 20000);
+  setTimeout(function(){ if (!S.cardapio && !S.erroCarga) window.PedidoApp.receber('erro', 'Está demorando para carregar. Confira sua internet.'); }, 15000);
+})();
+</script>
+
+<script type="module">
+// Ligacao com o Firestore (mesmo projeto do PDV), na versao leve: cada leitura e uma consulta simples.
+// As chaves abaixo sao publicas por natureza: quem protege os dados sao as Regras do Firestore.
+const firebaseConfig = {
+  apiKey: "AIzaSyBHK_pJO_-XvIZ3gsiSNNaq7NfHsW-VPZI",
+  authDomain: "candeia-jr.firebaseapp.com",
+  projectId: "candeia-jr",
+  storageBucket: "candeia-jr.firebasestorage.app",
+  messagingSenderId: "825450097768",
+  appId: "1:825450097768:web:da2bc771011825b68c1fdd"
+};
+const LOJA = 'loja_online_candeiasjr', PEDIDOS = 'pedidos_online_candeiasjr';
+const App = window.PedidoApp;
+(async function(){
+  try {
+    const { initializeApp } = await import('https://www.gstatic.com/firebasejs/10.14.0/firebase-app.js');
+    const fs = await import('https://www.gstatic.com/firebasejs/10.14.0/firebase-firestore-lite.js');
+    const db = fs.getFirestore(initializeApp(firebaseConfig));
+    const emu = window.__FB_EMU__;   // usado apenas nos testes locais (emulador do Firebase)
+    if (emu) fs.connectFirestoreEmulator(db, emu.host, emu.firestore);
+    const ms = t => (t && typeof t.toMillis === 'function') ? t.toMillis() : (Number(t) || 0);
+    const ler = async id => { const s = await fs.getDoc(fs.doc(db, LOJA, id)); return s.exists() ? s.data() : null; };
+
+    async function lerStatus(){
+      try { const d = await ler('status'); App.receber('status', d ? { aberto: !!d.aberto, pausado: !!d.pausado, vistoEm: ms(d.vistoEm) } : null); } catch (e) {}
+    }
+    let ultimaLoja = 0;
+    async function lerLoja(){
+      let config = null, cardapio = null;
+      try { [config, cardapio] = await Promise.all([ler('config'), ler('cardapio')]); }
+      catch (e) { if (!e || e.code !== 'permission-denied') throw e; }   // loja ainda nao liberou os pedidos online: mostra como indisponivel
+      ultimaLoja = Date.now();
+      App.receber('loja', { config, cardapio });
+    }
+    async function atualizar(){ if (document.hidden) return; try { if (Date.now() - ultimaLoja > 240000) await lerLoja(); } catch (e) {} await lerStatus(); }
+
+    window.LojaDB = {
+      novoId: () => fs.doc(fs.collection(db, PEDIDOS)).id,
+      enviarPedido: async (id, pedido) => {
+        const ref = fs.doc(db, PEDIDOS, id);
+        try { await fs.setDoc(ref, Object.assign({}, pedido, { criadoEm: fs.serverTimestamp() })); }
+        catch (e) {
+          // se uma tentativa anterior ja tinha chegado, gravar de novo e recusado: confere antes de dar erro
+          const s = await fs.getDoc(ref).catch(() => null);
+          if (!(s && s.exists())) throw e;
+        }
+        return id;
+      },
+      statusPedido: async id => { const s = await fs.getDoc(fs.doc(db, PEDIDOS, id)); return s.exists() ? String(s.data().status || '') : ''; },
+      atualizar: () => lerStatus()
+    };
+
+    // relogio: usa a hora do servidor da pagina para nao depender do relogio do celular
+    fetch(location.pathname, { method: 'HEAD', cache: 'no-store' }).then(r => {
+      const d = Date.parse(r.headers.get('date') || ''); if (d) App.receber('offset', d - Date.now());
+    }).catch(() => {});
+
+    await Promise.all([lerLoja(), lerStatus()]);
+    App.pronto();
+    setInterval(atualizar, 45000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizar(); });
+  } catch (e) {
+    console.warn('[pedido online]', e);
+    App.receber('erro', 'Não consegui carregar o cardápio. Confira sua internet.');
+  }
+})();
+</script>
+</body>
+</html>

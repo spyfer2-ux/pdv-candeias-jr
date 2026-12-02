@@ -418,6 +418,7 @@ table tr:hover td{background:rgba(192,57,43,.06)}
       <button class="tab" data-tab="consumo" onclick="showAdminTab('consumo')">🍽️ Consumo Próprio</button>
       <button class="tab" data-tab="freezer" onclick="showAdminTab('freezer')">🧊 Freezer / Geladeira</button>
       <button class="tab" data-tab="mauro" onclick="showAdminTab('mauro')">🏠 Contas do Mauro</button>
+      <button class="tab" data-tab="online" onclick="showAdminTab('online')">📲 Pedidos Online</button>
       <button class="tab" onclick="abrirCobrancas()">💳 Cobranças em Aberto</button>
       <button class="tab" onclick="atualizarSistemaPDV()">🔄 Atualizar Sistema</button>
     </div>
@@ -427,6 +428,7 @@ table tr:hover td{background:rgba(192,57,43,.06)}
     <div id="admin-consumo" style="display:none"></div>
     <div id="admin-freezer" style="display:none"></div>
     <div id="admin-mauro" style="display:none"></div>
+    <div id="admin-online" style="display:none"></div>
   </div>
 </div>
 
@@ -1407,7 +1409,8 @@ function gerarComandaCozinhaHTML(mesa, itens, adicional, quando, reimpressao) {
   });
   return '<div class="recibo-print cozinha">' +
     '<div class="rc-center">' + ESTAB + ' - COZINHA' + (reimpressao ? ' (REIMPRESSÃO)' : '') + '</div>' +
-    '<div class="rc-lin"><span class="rc-big">' + (mesa.consumo ? 'CONSUMO PRÓPRIO' : 'MESA ' + mesa.num) + '</span><span>' + hora + '</span></div>' +
+    '<div class="rc-lin"><span class="rc-big">' + (mesa.consumo ? 'CONSUMO PRÓPRIO' : (mesa.rotulo || 'MESA ' + mesa.num)) + '</span><span>' + hora + '</span></div>' +
+    (window.onlineInfoComanda ? onlineInfoComanda(mesa) : '') +
     (adicional ? '<div class="rc-center rc-big">** PEDIDO ADICIONAL **</div>' : '') +
     '<hr>' +
     grp.map(function(g){
@@ -1490,7 +1493,8 @@ return '<div class="rc-lin"><div class="rc-it">' + item.qty + 'x ' + item.nome +
   var pendente = Math.max(0, Math.round((total - pago) * 100) / 100);
   return '<div class="recibo-print cozinha">' +
     '<div class="rc-center">' + ESTAB + ' - COMANDA' + (reimpressao ? ' (REIMPRESSÃO)' : '') + '</div>' +
-    '<div class="rc-lin"><span class="rc-big">' + (mesa.consumo ? 'CONSUMO PRÓPRIO' : 'MESA ' + mesa.num) + '</span><span>' + agora + '</span></div>' +
+    '<div class="rc-lin"><span class="rc-big">' + (mesa.consumo ? 'CONSUMO PRÓPRIO' : (mesa.rotulo || 'MESA ' + mesa.num)) + '</span><span>' + agora + '</span></div>' +
+    (window.onlineInfoComanda ? onlineInfoComanda(mesa) : '') +
     '<hr>' +
     itensHTML +
     pagosHTML +
@@ -1521,8 +1525,9 @@ return '<div class="rc-lin"><div class="rc-it">' + i.qty + 'x ' + i.nome + addsR
     '<div class="recibo-print">' +
     '<div class="rc-center rc-big">' + ESTAB + '</div>' +
     '<div class="rc-center">COMPROVANTE DE VENDA</div>' +
-    '<div class="rc-lin"><span>Mesa ' + v.mesa + ' - Pedido #' + v.id + '</span><span>' + new Date(v.data).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}) + '</span></div>' +
+    '<div class="rc-lin"><span>' + (v.rotulo || 'Mesa ' + v.mesa) + ' - Pedido #' + v.id + '</span><span>' + new Date(v.data).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}) + '</span></div>' +
     (v.clienteNome ? '<div>Cliente: ' + v.clienteNome + '</div>' : '') +
+    (v.pedidoOnline && v.clienteTel ? '<div>Tel: ' + v.clienteTel + '</div>' : '') +
     (v.clienteEndereco ? '<div>Endereco: ' + v.clienteEndereco + '</div>' : '') +
     '<hr>' +
     itensStr +
@@ -1538,7 +1543,7 @@ function abrirModal(id) { document.getElementById(id).classList.add('show'); }
 function fecharModal(id) { document.getElementById(id).classList.remove('show'); }
 
 // ======= ADMIN TABS =======
-var ADMIN_ABAS = ['rel','hist','prods','consumo','freezer','mauro'];
+var ADMIN_ABAS = ['rel','hist','prods','consumo','freezer','mauro','online'];
 function showAdminTab(tab) {
   ADMIN_ABAS.forEach(function(t){
     var el = document.getElementById('admin-' + t);
@@ -1553,6 +1558,7 @@ function showAdminTab(tab) {
   if (tab === 'consumo' && window.gerarRelConsumo) gerarRelConsumo();
   if (tab === 'freezer' && window.gerarRelFreezer) gerarRelFreezer();
   if (tab === 'mauro' && window.gerarContasMauro) gerarContasMauro();
+  if (tab === 'online' && window.gerarAdminOnline) gerarAdminOnline();
 }
 
 // ======= RELATÓRIOS =======
@@ -1804,7 +1810,7 @@ function gerarHistorico() {
     var pgtos = v.pagamentos.map(function(p){return p.pgtoNome;}).join(', ');
     return '<tr>' +
       '<td>#' + v.id + '</td>' +
-      '<td>Mesa ' + v.mesa + '</td>' +
+      '<td>' + (v.rotulo || 'Mesa ' + v.mesa) + '</td>' +
       '<td>' + new Date(v.data).toLocaleString('pt-BR') + '</td>' +
       '<td>' + v.todosItens.length + ' item(s)</td>' +
       '<td>R$ ' + v.totalGeral.toFixed(2).replace('.',',') + '</td>' +
@@ -2136,8 +2142,8 @@ function getCaixaAtual(){var c=localStorage.getItem('opg_caixa_cj');return c?JSO
 function salvarCaixa(c){localStorage.setItem('opg_caixa_cj',JSON.stringify(c))}
 function abrirCaixa(){var caixa=getCaixaAtual();var stEl=document.getElementById('caixa-status');var fmEl=document.getElementById('caixa-form-abertura');var resEl=document.getElementById('caixa-resumo');var btnEl=document.getElementById('btn-acao-caixa');if(!caixa||caixa.status==='fechado'){stEl.innerHTML='<div style="color:#c0392b;font-size:1.1em;font-weight:700">CAIXA FECHADO</div>'+(caixa?'<div style="color:#888;font-size:.82em;margin-top:4px">Fechado: '+new Date(caixa.fechamento).toLocaleString('pt-BR')+'</div>':'<div style="color:#aaa;font-size:.82em">Nunca aberto</div>');fmEl.style.display='block';resEl.style.display='none';btnEl.textContent='Abrir Caixa';btnEl.style.cssText='background:#27ae60;color:#fff;border:none;border-radius:8px;padding:8px 18px;cursor:pointer;font-weight:700'}else{var ab=new Date(caixa.abertura);var vcs=state.vendas.filter(function(v){return new Date(v.data)>=ab});var tv=vcs.reduce(function(s,v){return s+(v.totalGeral||0)},0);var pm={};vcs.forEach(function(v){(v.pagamentos||[]).forEach(function(p){var m=p.metodo||p.tipo||'dinheiro';pm[m]=(pm[m]||0)+(p.valor||0)})});stEl.innerHTML='<div style="color:#27ae60;font-size:1.1em;font-weight:700">CAIXA ABERTO</div><div style="color:#555;font-size:.82em;margin-top:4px">Aberto: '+ab.toLocaleString('pt-BR')+'</div>';fmEl.style.display='none';resEl.style.display='block';resEl.innerHTML='<b>Fundo inicial:</b> R$ '+(caixa.valorInicial||0).toFixed(2).replace('.',',')+' &nbsp;|&nbsp; <b>Vendas:</b> '+vcs.length+' &nbsp;|&nbsp; <b>Total vendido:</b> R$ '+tv.toFixed(2).replace('.',',')+(Object.entries(pm).length?'<br><span style="color:#666;font-size:.9em">'+Object.entries(pm).map(function(e){return e[0]+': R$ '+e[1].toFixed(2).replace('.',',')}).join(' | ')+'</span>':'')+'<br><br><b style="color:#27ae60;font-size:1.05em">Total em caixa: R$ '+(parseFloat(caixa.valorInicial||0)+tv).toFixed(2).replace('.',',')+'</b>';btnEl.textContent='Fechar Caixa';btnEl.style.cssText='background:#c0392b;color:#fff;border:none;border-radius:8px;padding:8px 18px;cursor:pointer;font-weight:700'}abrirModal('modal-caixa')}
 function acaoCaixa(){var caixa=getCaixaAtual();if(!caixa||caixa.status==='fechado'){var val=parseFloat(document.getElementById('caixa-valor-inicial').value)||0;salvarCaixa({status:'aberto',abertura:new Date().toISOString(),valorInicial:val,fechamento:null});document.getElementById('caixa-valor-inicial').value='';abrirCaixa()}else{if(!confirm('Confirma o fechamento do caixa?'))return;caixa.status='fechado';caixa.fechamento=new Date().toISOString();salvarCaixa(caixa);abrirCaixa()}}
-function abrirReimpressao(){var lista=document.getElementById('lista-reimpressao');var vendas=state.vendas.slice().reverse();if(!vendas.length){lista.innerHTML='<p style="text-align:center;color:#888;padding:24px">Nenhuma venda registrada</p>'}else{lista.innerHTML=vendas.map(function(v){var d=new Date(v.data);var ds=d.toLocaleDateString('pt-BR')+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});var pg=(v.pagamentos||[]).map(function(p){return(p.metodo||p.tipo||'din')+' R$'+(p.valor||0).toFixed(2).replace('.',',')}).join(' / ');return'<div style="padding:12px 14px;border-bottom:1px solid #eee;display:flex;justify-content:space-between;align-items:center"><div><div style="font-weight:700;font-size:.9em">Pedido #'+v.id+' - Mesa '+v.mesa+'</div><div style="color:#666;font-size:.8em">'+ds+'</div><div style="color:#aaa;font-size:.78em">'+pg+'</div></div><div style="text-align:right"><div style="font-weight:700;color:#27ae60">R$ '+(v.totalGeral||0).toFixed(2).replace('.',',')+'</div><button onclick="reimprimirVenda('+v.id+')" style="margin-top:5px;background:#c0392b;color:#fff;border:none;border-radius:5px;padding:5px 10px;cursor:pointer;font-size:.8em">Reimprimir</button></div></div>'}).join('')}abrirModal('modal-reimpressao')}
-function reimprimirVenda(id){var v=state.vendas.find(function(x){return x.id===id});if(!v)return;_comandaModo='reimpressao';document.getElementById('comanda-titulo').textContent='🗂 Reimprimir comanda';document.getElementById('comanda-aviso').innerHTML='';document.getElementById('btn-comanda-alternar').style.display='none';var _bi=document.getElementById('btn-comanda-imprimir');_bi.style.display='';_bi.textContent='🖨️ Imprimir';document.getElementById('comanda-conteudo').innerHTML=gerarComandaHTML({num:v.mesa,itens:v.todosItens||[],pagos:v.pagamentos||[]},true);fecharModal('modal-reimpressao');abrirModal('modal-comanda')}
+function abrirReimpressao(){var lista=document.getElementById('lista-reimpressao');var vendas=state.vendas.slice().reverse();if(!vendas.length){lista.innerHTML='<p style="text-align:center;color:#888;padding:24px">Nenhuma venda registrada</p>'}else{lista.innerHTML=vendas.map(function(v){var d=new Date(v.data);var ds=d.toLocaleDateString('pt-BR')+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});var pg=(v.pagamentos||[]).map(function(p){return(p.metodo||p.tipo||'din')+' R$'+(p.valor||0).toFixed(2).replace('.',',')}).join(' / ');return'<div style="padding:12px 14px;border-bottom:1px solid #eee;display:flex;justify-content:space-between;align-items:center"><div><div style="font-weight:700;font-size:.9em">Pedido #'+v.id+' - '+(v.rotulo||'Mesa '+v.mesa)+'</div><div style="color:#666;font-size:.8em">'+ds+'</div><div style="color:#aaa;font-size:.78em">'+pg+'</div></div><div style="text-align:right"><div style="font-weight:700;color:#27ae60">R$ '+(v.totalGeral||0).toFixed(2).replace('.',',')+'</div><button onclick="reimprimirVenda('+v.id+')" style="margin-top:5px;background:#c0392b;color:#fff;border:none;border-radius:5px;padding:5px 10px;cursor:pointer;font-size:.8em">Reimprimir</button></div></div>'}).join('')}abrirModal('modal-reimpressao')}
+function reimprimirVenda(id){var v=state.vendas.find(function(x){return x.id===id});if(!v)return;_comandaModo='reimpressao';document.getElementById('comanda-titulo').textContent='🗂 Reimprimir comanda';document.getElementById('comanda-aviso').innerHTML='';document.getElementById('btn-comanda-alternar').style.display='none';var _bi=document.getElementById('btn-comanda-imprimir');_bi.style.display='';_bi.textContent='🖨️ Imprimir';document.getElementById('comanda-conteudo').innerHTML=gerarComandaHTML({num:v.mesa,rotulo:v.rotulo,itens:v.todosItens||[],pagos:v.pagamentos||[]},true);fecharModal('modal-reimpressao');abrirModal('modal-comanda')}
 </script>
 
 <div class="modal" id="modal-relatorios"><div class="mbox" style="max-width:640px;max-height:90vh;overflow-y:auto"><h3 style="margin-bottom:12px">Relatorios de Vendas</h3><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px"><button onclick="filtrarRelatorio('hoje')" style="background:#c0392b;color:#fff;border:none;border-radius:7px;padding:8px 14px;cursor:pointer" id="rbtn-hoje">Hoje</button><button onclick="filtrarRelatorio('semana')" style="background:#333;color:#fff;border:none;border-radius:7px;padding:8px 14px;cursor:pointer" id="rbtn-semana">Esta Semana</button><button onclick="filtrarRelatorio('mes')" style="background:#333;color:#fff;border:none;border-radius:7px;padding:8px 14px;cursor:pointer" id="rbtn-mes">Este Mes</button><button onclick="filtrarRelatorio('ano')" style="background:#333;color:#fff;border:none;border-radius:7px;padding:8px 14px;cursor:pointer" id="rbtn-ano">Este Ano</button><button onclick="filtrarRelatorio('tudo')" style="background:#333;color:#fff;border:none;border-radius:7px;padding:8px 14px;cursor:pointer" id="rbtn-tudo">Tudo</button></div><div style="display:flex;gap:8px;margin-bottom:16px;align-items:center;flex-wrap:wrap"><span style="color:#888;font-size:.85em">Periodo:</span><input type="date" id="rel-data-ini" style="background:#f5f5f5;border:1px solid #ddd;border-radius:6px;padding:5px 8px;font-size:.85em"><span style="color:#888">ate</span><input type="date" id="rel-data-fim" style="background:#f5f5f5;border:1px solid #ddd;border-radius:6px;padding:5px 8px;font-size:.85em"><button onclick="filtrarRelatorio('custom')" style="background:#c0392b;color:#fff;border:none;border-radius:6px;padding:6px 12px;cursor:pointer;font-size:.85em">Buscar</button></div><div id="rel-resumo" style="background:#f5f5f5;border-radius:8px;padding:14px;margin-bottom:14px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px"></div><div id="rel-lista" style="max-height:320px;overflow-y:auto;border:1px solid #eee;border-radius:8px"></div><div class="mbtns" style="margin-top:14px"><button class="btn btn-gray btn-sm" onclick="fecharModal('modal-relatorios')">Fechar</button></div></div></div>
@@ -3682,5 +3688,986 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
   });
 })();
 </script>
+
+<!-- ===== MODULO PEDIDOS ONLINE (WhatsApp) =====
+     Recebe os pedidos feitos pelo cliente em pedido.html (link enviado pelo WhatsApp), cria a conta do pedido
+     no PDV (cartao proprio na tela de mesas) e imprime a comanda na cozinha com nome e telefone do cliente.
+     Fica desligado ate ser configurado em Gerencial > Pedidos Online. Guarda no Firestore (projeto candeia-jr):
+       loja_online_candeiasjr/{config|cardapio|status}  -> o que a pagina do cliente le
+       pedidos_online_candeiasjr/{id}                   -> os pedidos enviados pelos clientes -->
+<div class="modal" id="modal-online-print"><div id="online-print-conteudo"></div></div>
+<div class="modal" id="modal-online">
+  <div class="mbox" style="max-width:560px">
+    <h3>📲 Pedidos pelo WhatsApp</h3>
+    <div id="online-painel"></div>
+    <div class="mbtns">
+      <button class="btn btn-gray btn-sm" onclick="fecharModal('modal-online')">Fechar</button>
+    </div>
+  </div>
+</div>
+<style>
+#modal-online-print{display:none}
+@media print{
+  body.print-online .modal.show{display:none!important}
+  body.print-online #modal-online-print{display:block!important;position:static!important;background:none!important;padding:0!important;margin:0!important}
+}
+.mesa-card.online{border-color:#128c7e!important;background:rgba(37,211,102,.10)!important}
+.mesa-card.online:hover{border-color:#25d366!important;box-shadow:0 12px 30px rgba(18,140,126,.35)!important}
+.mesa-card.online .mesa-num{font-size:1em;line-height:1.2;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.mesa-card.online .mesa-status{color:#128c7e!important;font-weight:700}
+.mesa-card.online .mesa-itens-badge{background:#128c7e}
+.mesa-card.online.novo{border-width:4px!important;background:rgba(37,211,102,.25)!important;animation:online-pisca 1s ease-in-out infinite alternate}
+@keyframes online-pisca{from{box-shadow:0 0 0 0 rgba(37,211,102,.75)}to{box-shadow:0 0 0 12px rgba(37,211,102,0)}}
+@media (prefers-reduced-motion:reduce){.mesa-card.online.novo{animation:none}}
+#btn-online{color:#fff;border:2px solid rgba(255,255,255,.35)}
+#online-info{margin:6px 8px 0;padding:6px 9px;border-radius:9px;background:#10332c;border:1px solid #1f8a70;color:#e8fff6;font-size:.78em;line-height:1.4;flex:0 0 auto;max-height:34vh;overflow-y:auto}
+#online-info .oi-topo{font-weight:800;color:#7ef0c4;display:flex;justify-content:space-between;align-items:center;gap:8px}
+#online-info .oi-nome{font-weight:800;font-size:1.12em;color:#fff}
+#online-info a{color:#7ef0c4;font-weight:700}
+#online-info .oi-av{color:#ffd27d;font-weight:700}
+#online-info button{flex:none;background:#1f8a70;color:#fff;border:none;border-radius:6px;padding:3px 9px;font-size:.95em;font-weight:700;cursor:pointer}
+#online-espera{position:fixed;left:14px;bottom:14px;background:#c0392b;color:#fff;padding:12px 18px;border-radius:12px;font-weight:800;z-index:998;box-shadow:0 8px 24px rgba(0,0,0,.4);cursor:pointer;border:3px solid #ffd27d;max-width:70vw}
+#online-toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#128c7e;color:#fff;padding:14px 22px;border-radius:14px;font-weight:800;z-index:100002;box-shadow:0 10px 30px rgba(0,0,0,.4);max-width:92vw;text-align:center;cursor:pointer;border:3px solid #25d366}
+.on-caixa{background:#fff;border:2px solid rgba(192,57,43,.25);border-radius:12px;padding:14px 16px;margin-bottom:16px}
+.on-caixa h4{color:var(--red);margin-bottom:10px}
+.on-caixa p{font-size:.85em;color:#555;line-height:1.5;margin-bottom:8px}
+.on-linha{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:10px}
+.on-c{flex:1 1 180px}
+.on-c.curto{flex:0 1 130px}
+.on-c>label:not(.on-chk){display:block;font-size:.72em;color:#777;font-weight:700;margin-bottom:3px;text-transform:uppercase;letter-spacing:.3px}
+.on-c>input,.on-c>select,.on-c>textarea{width:100%;padding:8px 10px;background:#f8f8f8;border:1px solid rgba(192,57,43,.3);border-radius:7px;color:#222;font-size:.9em;font-family:inherit}
+.on-chk{display:flex;align-items:center;gap:8px;font-size:.9em;font-weight:700;color:#333;margin:6px 0;cursor:pointer}
+.on-chk input{width:18px;height:18px;flex:none;accent-color:#128c7e}
+.on-ok{color:#1e8449;font-weight:700}
+.on-ruim{color:#c0392b;font-weight:700}
+.on-msg{font-size:.85em;margin-top:8px;font-weight:700}
+.on-cats{display:flex;flex-wrap:wrap;gap:6px 16px}
+.on-cats label{font-size:.85em;color:#333;display:inline-flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap}
+.on-cats input{width:16px;height:16px;flex:none;accent-color:#128c7e}
+.on-copia{width:100%;padding:8px 10px;background:#f4f4f4;border:1px dashed #bbb;border-radius:7px;color:#222;font-size:.85em;font-family:inherit;resize:vertical}
+.on-ped{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 10px;border:1px solid #eee;border-radius:8px;margin-bottom:6px;font-size:.85em;background:#fafafa}
+.on-ped.espera{border-color:#f5c26b;background:#fff7e6}
+.on-ped b{color:#222}
+.on-ped small{color:#777;display:block}
+</style>
+<script>
+(function(){
+  'use strict';
+  var PEDIDO_PAGINA = 'pedido.html';
+  var CH_CFG = 'opg_online_cfg_cj';        // copia da configuracao da loja (a que vale e a publicada na nuvem)
+  var CH_DEV = 'opg_online_dev_cj';        // escolhas deste computador: recebe pedidos? imprime sozinho?
+  var CH_CONTAS = 'opg_online_contas_cj';  // contas de pedidos online em aberto
+  var CH_FECHADAS = 'opg_online_fechadas_cj'; // contas ja encerradas (para nao voltarem por outra aba)
+  var CH_HIST = 'opg_online_hist_cj';      // resumo dos ultimos pedidos recebidos
+  var CH_FILA = 'opg_online_fila_cj';      // encerramentos que ainda nao chegaram na nuvem
+  var CH_PUB = 'opg_online_pub_cj';        // ultimo cardapio publicado por este computador
+  var CH_PAUSA = 'opg_online_pausa_cj';
+  var ID_OK = /^[A-Za-z0-9_-]{8,40}$/;
+  var MIN = 60000;
+  var FRESCO = 5 * MIN;        // so imprime sozinho pedido feito ha menos de 5 minutos
+  var VELHO = 60 * MIN;        // pedido que ninguem recebeu em 1 hora deixa de valer
+  var MAX_AUTO = 8;            // no maximo 8 impressoes automaticas a cada 10 minutos (protecao contra trote)
+
+  var O = { fb: null, fbPromise: null, fbErro: '', pronto: false, usuario: null, lider: false, pedindoLock: false,
+            config: null, cfgErro: '', ligacao: '', offset: 0, sinalPendente: null, sinalDesde: 0, aguardando: {}, aceitando: {}, feitos: {},
+            escuta: null, escutaCfg: null, escutaErro: '', ultimoSinal: 0, sinalErro: '', autos: [], formSujo: false, loginMsg: '' };
+
+  /* ---------- utilitarios ---------- */
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+  function cent(n){ n = Number(n); return isFinite(n) ? Math.round(n * 100) / 100 : 0; }
+  function num(n){ return cent(n).toFixed(2).replace('.', ','); }
+  function brl(n){ return 'R$ ' + num(n); }
+  function lerLS(k, def){ try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? def : v; } catch(e){ return def; } }
+  function gravarLS(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch(e){ return false; } }
+  function digitos(s){ return String(s == null ? '' : s).replace(/\D/g, ''); }
+  // texto que veio do cliente: tira tudo que poderia virar codigo na tela ou na impressao
+  function limpo(s, max){ return String(s == null ? '' : s).replace(/[<>&"'`\\\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max); }
+  function telFmt(d){ d = digitos(d); if (d.length > 11) d = d.slice(-11); if (d.length <= 2) return d; if (d.length <= 6) return '(' + d.slice(0,2) + ') ' + d.slice(2); if (d.length <= 10) return '(' + d.slice(0,2) + ') ' + d.slice(2,6) + '-' + d.slice(6); return '(' + d.slice(0,2) + ') ' + d.slice(2,7) + '-' + d.slice(7); }
+  function ms(t){ return (t && typeof t.toMillis === 'function') ? t.toMillis() : (Number(t) || 0); }
+  function horaCurta(t){ var d = new Date(t); return isNaN(d) ? '' : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); }
+  function soHora(t){ var d = new Date(t); return isNaN(d) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
+  function codErro(e){ return String((e && (e.code || e.message)) || e || 'erro').replace(/^(auth|firestore)\//, ''); }
+  function hashTxt(s){ var h = 5381; for (var i = 0; i < s.length; i++) { h = ((h << 5) + h + s.charCodeAt(i)) | 0; } return String(h >>> 0) + ':' + s.length; }
+  function nomeLoja(){ return (typeof ESTAB !== 'undefined' && ESTAB) ? ESTAB : 'Candeias Jr'; }
+  function linkPedido(){ return location.origin + location.pathname.replace(/[^\/]*$/, '') + PEDIDO_PAGINA; }
+  function telaAtiva(id){ var t = $(id); return !!(t && t.classList.contains('ativa')); }
+  function dev(){
+    var d = lerLS(CH_DEV, null) || {};
+    return { existe: !!d.id, id: d.id || '', receber: d.receber === true, imprimir: d.imprimir === 'manual' ? 'manual' : 'auto' };
+  }
+  function gravarDev(mud){
+    var d = lerLS(CH_DEV, null) || {};
+    if (!d.id) d.id = 'pc' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    Object.keys(mud || {}).forEach(function(k){ d[k] = mud[k]; });
+    gravarLS(CH_DEV, d);
+  }
+  function cfg(){ return O.config || lerLS(CH_CFG, null) || null; }
+  function pausado(){ return lerLS(CH_PAUSA, false) === true; }
+  // caixa aberto hoje (ou aberto ha menos de 20 horas, para quem passa da meia-noite trabalhando)
+  function caixaAberto(){
+    try {
+      var c = getCaixaAtual(); if (!c || c.status !== 'aberto') return false;
+      var ab = new Date(c.abertura);
+      return _caixaDia(ab) === _caixaDia() || (Date.now() - ab.getTime()) < 20 * 3600000;
+    } catch(e){ return false; }
+  }
+  // horario em que a loja aceita pedido online (opcional): { de: '18:00', ate: '23:30' }, pode atravessar a meia-noite
+  function minutosDe(hhmm){ var m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '')); return (m && +m[1] < 24 && +m[2] < 60) ? (+m[1]) * 60 + (+m[2]) : -1; }
+  function dentroDoHorario(){
+    var c = cfg(), j = c && c.janela; if (!j) return true;
+    var a = minutosDe(j.de), b = minutosDe(j.ate); if (a < 0 || b < 0 || a === b) return true;
+    var d = new Date(), n = d.getHours() * 60 + d.getMinutes();
+    return a < b ? (n >= a && n < b) : (n >= a || n < b);
+  }
+  function estadoLoja(){ return { aberto: caixaAberto() && dentroDoHorario(), pausado: pausado() }; }
+  function enderecoTexto(e){
+    e = e || {};
+    return (e.rua || '') + (e.numero ? ', ' + e.numero : '') + (e.bairro ? ' - ' + e.bairro : '') + (e.complemento ? ' (' + e.complemento + ')' : '');
+  }
+  function pagamentoTexto(o, devido){
+    if (o.forma === 'pix') return 'PIX';
+    if (o.forma === 'cartao') return 'Cartão de ' + (o.cartao === 'credito' ? 'crédito' : 'débito') + ' (maquininha)';
+    if (o.trocoPara > 0) return 'Dinheiro - troco para ' + brl(o.trocoPara) + (devido != null && o.trocoPara - devido > 0.004 ? ' (levar ' + brl(o.trocoPara - devido) + ' de troco)' : '');
+    return 'Dinheiro (sem troco)';
+  }
+
+  /* ---------- contas dos pedidos online ----------
+     Cada pedido recebido vira uma conta em state.mesas['w_<id>'] (propriedade nomeada, como o Consumo Proprio:
+     nao entra na lista de mesas). Funciona igual a uma mesa: da para alterar itens, dividir, receber e finalizar. */
+  function contas(){
+    var mesas = window.state && state.mesas; if (!mesas) return {};
+    if (!mesas._online) {
+      var salvas = lerLS(CH_CONTAS, {}), fechadas = lerLS(CH_FECHADAS, {}), mapa = {};
+      Object.keys(salvas).forEach(function(k){
+        var c = salvas[k];
+        if (!/^w_/.test(k) || !ID_OK.test(k.slice(2)) || fechadas[k] || !c || !c.online || !Array.isArray(c.itens)) return;
+        if (!Array.isArray(c.pagos)) c.pagos = [];
+        mesas[k] = c; mapa[k] = 1;
+      });
+      mesas._online = mapa;
+    }
+    return mesas._online;
+  }
+  function listaContas(){
+    var mesas = window.state && state.mesas, m = contas();
+    return Object.keys(m).filter(function(k){ return mesas[k] && !mesas[k].fechada; })
+      .map(function(k){ return { chave: k, conta: mesas[k] }; })
+      .sort(function(a, b){ return (a.conta.online.criadoEm || 0) - (b.conta.online.criadoEm || 0); });
+  }
+  function chaveDe(conta){ return conta && conta.online ? 'w_' + conta.online.id : ''; }
+  function salvarContas(){
+    // parte do que esta salvo (outra aba pode ter mexido) e atualiza com o que esta aberto aqui
+    var abertas = listaContas();
+    if (!abertas.length && localStorage.getItem(CH_CONTAS) == null) return;   // quem nunca recebeu pedido online nao ganha nada salvo
+    var salvas = lerLS(CH_CONTAS, {}), fechadas = lerLS(CH_FECHADAS, {});
+    abertas.forEach(function(x){
+      if (!(x.conta.itens || []).length && !(x.conta.pagos || []).length) delete x.conta.ultimaCozinha;
+      salvas[x.chave] = x.conta;
+    });
+    Object.keys(salvas).forEach(function(k){ if (fechadas[k]) delete salvas[k]; });
+    gravarLS(CH_CONTAS, salvas);
+  }
+  function registrarHist(conta, status, total){
+    var o = conta.online, h = lerLS(CH_HIST, []), e = null;
+    h.forEach(function(x){ if (x.id === o.id) e = x; });
+    if (!e) { e = { id: o.id, codigo: o.codigo, nome: o.nome, tel: o.tel, tipo: o.tipo, criadoEm: o.criadoEm, recebidoEm: o.recebidoEm }; h.push(e); }
+    e.status = status;
+    e.total = cent(total != null ? total : (calcTotalMesa(conta) + valorItensPagosMesa(conta)));
+    gravarLS(CH_HIST, h.slice(-150));
+  }
+  function fecharConta(chave, status, total){
+    var mesas = state.mesas, c = mesas[chave]; if (!c || !c.online || c.fechada) return;
+    registrarHist(c, status, total);
+    c.fechada = true;
+    var fechadas = lerLS(CH_FECHADAS, {}), limite = Date.now() - 3 * 86400000;
+    Object.keys(fechadas).forEach(function(k){ if (fechadas[k] < limite) delete fechadas[k]; });
+    fechadas[chave] = Date.now();
+    gravarLS(CH_FECHADAS, fechadas);
+    salvarContas();
+    avisarNuvem(c.online.id, status);
+  }
+  // outra aba deste computador mexeu nas contas: acompanha sem perder nada
+  window.addEventListener('storage', function(e){
+    if (e.key !== CH_CONTAS && e.key !== CH_FECHADAS) return;
+    var mesas = window.state && state.mesas; if (!mesas) return;
+    var m = contas(), salvas = lerLS(CH_CONTAS, {}), fechadas = lerLS(CH_FECHADAS, {});
+    Object.keys(salvas).forEach(function(k){
+      var c = salvas[k];
+      if (m[k] || fechadas[k] || !/^w_/.test(k) || !ID_OK.test(k.slice(2)) || !c || !c.online || !Array.isArray(c.itens)) return;
+      if (!Array.isArray(c.pagos)) c.pagos = [];
+      mesas[k] = c; m[k] = 1;
+    });
+    Object.keys(m).forEach(function(k){ if (fechadas[k] && mesas[k] && state.mesaAtual !== k) mesas[k].fechada = true; });
+    if (telaAtiva('tela-mesas')) renderMesas();
+  });
+
+  /* ---------- encaixe nas funcoes do PDV ---------- */
+  var _salvarMesasAnt = window.salvarMesas;
+  window.salvarMesas = function(){
+    var r = _salvarMesasAnt.apply(this, arguments);
+    try { salvarContas(); } catch(e){ console.warn('[online] salvar contas', e); }
+    return r;
+  };
+  var _renderMesasAnt = window.renderMesas;
+  window.renderMesas = function(){
+    var r = _renderMesasAnt.apply(this, arguments);
+    try { desenharCartoes(); atualizarPilula(); } catch(e){ console.warn('[online] cartoes', e); }
+    return r;
+  };
+  function desenharCartoes(){
+    var grid = $('mesas-grid'); if (!grid) return;
+    Array.prototype.forEach.call(grid.querySelectorAll('.mesa-card.online'), function(el){ el.remove(); });
+    var html = listaContas().map(function(x){
+      var c = x.conta, o = c.online, pend = calcPendenteMesa(c), ocup = c.itens.length > 0 || c.pagos.length > 0;
+      var n = c.itens.reduce(function(s, i){ return s + (i.taxa ? 0 : (Number(i.qty) || 1)); }, 0);
+      return '<div class="mesa-card online' + (c.novo ? ' novo' : '') + '" onclick="abrirPedidoOnline(\'' + x.chave + '\')">' +
+        (n > 0 ? '<div class="mesa-itens-badge">' + (Math.round(n * 100) / 100) + '</div>' : '') +
+        '<div class="mesa-icon">' + (o.tipo === 'entrega' ? '🛵' : '🛍️') + '</div>' +
+        '<div class="mesa-num">' + esc(o.nome) + '</div>' +
+        '<div class="mesa-status">WhatsApp #' + esc(o.codigo) + ' · ' + (o.tipo === 'entrega' ? 'Entrega' : 'Retirada') + '</div>' +
+        '<div class="mesa-total">' + (pend > 0 ? 'Pendente: ' + brl(pend) : (ocup ? '✅ Paga' : 'Sem itens')) + '</div>' +
+        '</div>';
+    }).join('');
+    if (html) grid.insertAdjacentHTML('beforeend', html);
+  }
+  window.abrirPedidoOnline = function(chave){
+    contas();
+    var c = state.mesas[chave];
+    if (!c || !c.online || c.fechada) { renderMesas(); return; }
+    var o = c.online;
+    state.mesaAtual = chave;
+    window._clienteAtual = { nome: o.nome, tel: telFmt(o.tel), obs: '', endereco: o.tipo === 'entrega' ? enderecoTexto(o.endereco) : '' };
+    if (c.novo) { c.novo = false; salvarContas(); }
+    var t = $('tela-pdv'); if (t) t.classList.remove('modo-consumo');
+    var b = $('btn-deixar-aberto'); if (b) b.textContent = '📋 DEIXAR EM ABERTO (pagar depois)';
+    var l = $('lbl-total'); if (l) l.textContent = 'TOTAL';
+    $('pdv-mesa-label').textContent = '📲 ' + o.nome + ' · #' + o.codigo;
+    $('cart-mesa-label').textContent = 'WhatsApp #' + o.codigo;
+    mostrarTela('tela-pdv');
+    var vr = $('val-recebido'); if (vr) vr.value = '';
+    renderFiltros(); renderProds(); renderCart();
+    selPgto(o.forma === 'pix' ? 'pix' : (o.forma === 'cartao' ? (o.cartao === 'credito' ? 'credito' : 'debito') : 'dinheiro'));
+  };
+  // caixa com os dados do cliente, acima dos itens do carrinho
+  var _renderCartAnt = window.renderCart;
+  window.renderCart = function(){
+    var r = _renderCartAnt.apply(this, arguments);
+    try { desenharInfo(); } catch(e){ console.warn('[online] info', e); }
+    return r;
+  };
+  function desenharInfo(){
+    var box = $('online-info'), c = window.state && state.mesas[state.mesaAtual];
+    if (!c || !c.online || c.fechada) { if (box) box.style.display = 'none'; return; }
+    if (!box) {
+      var itens = $('cart-items'); if (!itens) return;
+      box = document.createElement('div'); box.id = 'online-info'; box.className = 'no-print';
+      itens.parentNode.insertBefore(box, itens);
+    }
+    var o = c.online, pend = calcPendenteMesa(c), tel = digitos(o.tel);
+    box.style.display = '';
+    box.innerHTML =
+      '<div class="oi-topo"><span>📲 #' + esc(o.codigo) + ' · ' + (o.tipo === 'entrega' ? '🛵 ENTREGA' : '🛍️ RETIRADA') + ' · ' + soHora(o.criadoEm) + '</span>' +
+        '<button onclick="onlineReimprimir()" title="Imprime de novo a comanda do pedido, com os dados do cliente">🖨️ Reimprimir</button></div>' +
+      '<div><span class="oi-nome">' + esc(o.nome) + '</span> · ' + (tel ? '<a href="https://wa.me/' + (tel.length <= 11 ? '55' : '') + tel + '" target="_blank" rel="noopener" title="Abrir a conversa no WhatsApp">' + telFmt(tel) + ' 💬</a>' : 'sem telefone') + '</div>' +
+      (o.tipo === 'entrega' ? '<div>📍 ' + esc(enderecoTexto(o.endereco)) + (o.endereco && o.endereco.referencia ? ' · Ref.: ' + esc(o.endereco.referencia) : '') + '</div>' : '') +
+      '<div>💳 ' + esc(pagamentoTexto(o, pend)) + '</div>' +
+      (o.obs ? '<div>📝 ' + esc(o.obs) + '</div>' : '') +
+      (o.avisos || []).map(function(a){ return '<div class="oi-av">⚠️ ' + esc(a) + '</div>'; }).join('');
+  }
+  var _cancelarAnt = window.cancelarPedido;
+  window.cancelarPedido = function(){
+    var c = window.state && state.mesas[state.mesaAtual];
+    if (!c || !c.online) return _cancelarAnt.apply(this, arguments);
+    var chave = chaveDe(c), o = c.online;
+    if ((c.pagos || []).length) {
+      if (!c.itens.length) { alert('Este pedido já tem pagamento registrado. Finalize a venda para encerrar.'); return; }
+      if (!confirm('O pedido WhatsApp #' + o.codigo + ' já tem pagamento registrado.\n\nApagar só os itens que ainda NÃO foram pagos?')) return;
+      c.itens = []; salvarMesas(); renderCart(); irMesas(); return;
+    }
+    if (!confirm('CANCELAR o pedido WhatsApp #' + o.codigo + ' de ' + o.nome + '?\n\nEle sai do PDV e o cliente vê na página que o pedido foi cancelado. Esta ação não pode ser desfeita.')) return;
+    c.itens = [];
+    fecharConta(chave, 'cancelado', 0);
+    irMesas();
+  };
+  var _regVendaAnt = window.registrarVendaMesa;
+  window.registrarVendaMesa = function(mesa){
+    var v = _regVendaAnt.apply(this, arguments);
+    try {
+      if (mesa && mesa.online && v) {
+        var o = mesa.online;
+        v.origem = 'whatsapp'; v.rotulo = 'WhatsApp #' + o.codigo; v.pedidoOnline = { id: o.id, codigo: o.codigo }; v.tipoPedido = o.tipo;
+        v.clienteNome = o.nome; v.clienteTel = telFmt(o.tel); v.clienteEndereco = o.tipo === 'entrega' ? enderecoTexto(o.endereco) : '';
+        localStorage.setItem('opg_vendas_cj', JSON.stringify(state.vendas));
+        fecharConta(chaveDe(mesa), 'finalizado', v.totalGeral);
+      }
+    } catch(e){ console.warn('[online] venda', e); }
+    return v;
+  };
+  // nome e telefone do cliente nas comandas desta conta (usado por gerarComandaCozinhaHTML e gerarComandaHTML)
+  window.onlineInfoComanda = function(mesa){
+    if (!mesa || !mesa.online) return '';
+    var o = mesa.online;
+    return '<div class="rc-big">' + esc(o.nome) + '</div><div>Tel: ' + telFmt(o.tel) + '</div>' +
+      '<div>' + (o.tipo === 'entrega' ? 'ENTREGA: ' + esc(enderecoTexto(o.endereco)) : 'RETIRADA NO BALCÃO') + '</div>';
+  };
+
+  /* ---------- do pedido do cliente para a conta do PDV ---------- */
+  function acharProduto(id){
+    var ps = (window.state && state.produtos) || [];
+    for (var i = 0; i < ps.length; i++) if (String(ps[i].id) === String(id)) return ps[i];
+    return null;
+  }
+  function precoSeguro(v){ v = cent(v); return (v > 0 && v < 2000) ? v : 0; }
+  // Os precos sao sempre os do cadastro deste PDV (o que vem do cliente serve so para conferir)
+  function montarConta(id, d){
+    d = d || {};
+    var avisos = [], bruto, itens = [], pedido = [];
+    try { bruto = JSON.parse(String(d.itens || '[]').slice(0, 12000)); } catch(e){ bruto = []; }
+    if (!Array.isArray(bruto)) bruto = [];
+    bruto.slice(0, 40).forEach(function(x, k){
+      if (!x || typeof x !== 'object') return;
+      var qty = Math.max(1, Math.min(50, Math.round(Number(x.q) || 1)));
+      var obs = limpo(x.o, 140), prod = acharProduto(x.i), item;
+      var pedidos = Array.isArray(x.a) ? x.a.slice(0, 25) : [];
+      if (prod) {
+        var lista = getAdicionaisDoProd(prod.id) || [], adds = [], preco = Number(prod.preco) || 0;
+        pedidos.forEach(function(a){
+          var nomeCru = String((a && a.n) || '').trim(), cad = null;
+          lista.forEach(function(y){ if (String(y.nome).trim() === nomeCru) cad = y; });
+          if (cad) { adds.push({ nome: cad.nome, preco: parseFloat(cad.preco) || 0 }); preco += parseFloat(cad.preco) || 0; return; }
+          var nomeA = limpo(nomeCru, 40); if (!nomeA) return;
+          var pa = precoSeguro(a && a.p);
+          adds.push({ nome: nomeA, preco: pa }); preco += pa;
+          avisos.push('Adicional ' + nomeA + ' não está no cadastro: conferir o preço');
+        });
+        item = { uid: Date.now() + Math.random() + k, id: prod.id, nome: prod.nome, preco: cent(preco), precoBase: prod.preco, cat: prod.cat, qty: qty, obs: obs, adicionais: adds };
+      } else {
+        var nome = limpo(x.n, 60) || 'Item';
+        item = { uid: Date.now() + Math.random() + k, id: null, nome: nome, preco: precoSeguro(x.p), cat: 'Outros', qty: qty, obs: obs, adicionais: [] };
+        avisos.push(nome + ' não está no cadastro do PDV: conferir o preço');
+      }
+      item.env = qty;   // ja sai impresso para a cozinha
+      itens.push(item);
+      pedido.push({ nome: item.nome, qty: qty, obs: obs, adicionais: item.adicionais.map(function(a){ return { nome: a.nome }; }) });
+    });
+    var tipo = d.tipo === 'entrega' ? 'entrega' : 'retirada';
+    var c = cfg(), taxa = 0, subtotal = itens.reduce(function(s, i){ return s + i.preco * i.qty; }, 0);
+    if (tipo === 'entrega') {
+      taxa = (c && c.entrega) ? cent(c.entrega.taxa) : cent(d.taxaEntrega);
+      if (taxa < 0 || taxa > 200) taxa = 0;
+      if (Math.abs(taxa - cent(d.taxaEntrega)) > 0.009) avisos.push('Taxa de entrega no PDV: ' + brl(taxa) + '. O cliente viu ' + brl(d.taxaEntrega));
+      if (taxa > 0) itens.push({ uid: Date.now() + Math.random() + 99, id: null, nome: 'Taxa de entrega', preco: taxa, precoBase: taxa, cat: 'Entrega', qty: 1, obs: '', adicionais: [], env: 1, taxa: true });
+    }
+    var total = cent(subtotal + taxa);
+    if (Math.abs(total - cent(d.total)) > 0.009) avisos.push('Total no PDV: ' + brl(total) + '. O cliente viu ' + brl(d.total) + ' (algum preço mudou?)');
+    var cli = (d.cliente && typeof d.cliente === 'object') ? d.cliente : {}, e = (d.endereco && typeof d.endereco === 'object') ? d.endereco : {};
+    var pg = (d.pagamento && typeof d.pagamento === 'object') ? d.pagamento : {};
+    var forma = ['pix', 'dinheiro', 'cartao'].indexOf(pg.forma) >= 0 ? pg.forma : 'dinheiro';
+    var troco = cent(pg.trocoPara); if (forma !== 'dinheiro' || troco < 0 || troco > 9999) troco = 0;
+    var codigo = (digitos(d.codigo) + '0000').slice(0, 4);
+    return {
+      num: MESA_CLIENTES, itens: itens, pagos: [], rotulo: 'WHATSAPP #' + codigo, novo: true,
+      ultimaCozinha: { data: new Date().toISOString(), itens: pedido, adicional: false },
+      online: {
+        id: id, codigo: codigo, criadoEm: ms(d.criadoEm) || Date.now(), recebidoEm: Date.now(),
+        nome: limpo(cli.nome, 60) || 'Cliente', tel: digitos(cli.tel).slice(0, 13), tipo: tipo,
+        endereco: tipo === 'entrega' ? { cep: digitos(e.cep).slice(0, 8), rua: limpo(e.rua, 80), numero: limpo(e.numero, 10), bairro: limpo(e.bairro, 50), complemento: limpo(e.complemento, 50), referencia: limpo(e.referencia, 80) } : null,
+        forma: forma, cartao: pg.cartao === 'credito' ? 'credito' : 'debito', trocoPara: troco,
+        obs: limpo(d.obs, 200), totalCliente: cent(d.total), taxa: taxa, subtotal: cent(subtotal), total: total, avisos: avisos.slice(0, 8), pedido: pedido
+      }
+    };
+  }
+
+  /* ---------- comanda da cozinha (com nome e telefone do cliente) ---------- */
+  function htmlPedidoCozinha(c, modo){
+    var o = c.online, grp = [];
+    (o.pedido || []).forEach(function(it){
+      var ch = it.nome + '|' + (it.obs || '') + '|' + (it.adicionais || []).map(function(a){ return a.nome; }).join(',');
+      var e = null; grp.forEach(function(g){ if (g._ch === ch) e = g; });
+      if (e) e.qty += it.qty; else grp.push({ _ch: ch, nome: it.nome, qty: it.qty, obs: it.obs, adicionais: it.adicionais || [] });
+    });
+    var end = o.endereco || {};
+    return '<div class="recibo-print cozinha">' +
+      '<div class="rc-center">' + esc(nomeLoja()) + ' - COZINHA' + (modo === 'reimpressao' ? ' (REIMPRESSÃO)' : '') + (modo === 'teste' ? ' (TESTE)' : '') + '</div>' +
+      '<div class="rc-center rc-big">PEDIDO WHATSAPP #' + esc(o.codigo) + '</div>' +
+      '<div class="rc-lin"><span class="rc-big">' + (o.tipo === 'entrega' ? 'ENTREGA' : 'RETIRADA') + '</span><span>' + horaCurta(o.criadoEm) + '</span></div>' +
+      '<hr>' +
+      '<div class="rc-big">' + esc(o.nome) + '</div>' +
+      '<div>Tel: ' + telFmt(o.tel) + '</div>' +
+      (o.tipo === 'entrega' ? '<div>' + esc(enderecoTexto(end)) + '</div>' + (end.referencia ? '<div>Ref.: ' + esc(end.referencia) + '</div>' : '') : '') +
+      '<hr>' +
+      grp.map(function(g){
+        return '<div class="rc-it">' + (Math.round(g.qty * 100) / 100) + 'x ' + esc(g.nome) +
+          (g.adicionais.length ? '<div>+ ' + g.adicionais.map(function(a){ return esc(a.nome); }).join(', ') + '</div>' : '') +
+          (g.obs ? '<div>OBS: ' + esc(g.obs) + '</div>' : '') + '</div>';
+      }).join('') +
+      '<hr>' +
+      (o.obs ? '<div>RECADO: ' + esc(o.obs) + '</div><hr>' : '') +
+      (o.taxa > 0 ? '<div class="rc-lin"><span>Itens</span><span>' + brl(o.subtotal) + '</span></div><div class="rc-lin"><span>Entrega</span><span>' + brl(o.taxa) + '</span></div>' : '') +
+      '<div class="rc-lin rc-big"><span>TOTAL</span><span>' + brl(o.total) + '</span></div>' +
+      '<div>Pagamento: ' + esc(pagamentoTexto(o, o.total)) + '</div>' +
+      (o.avisos || []).map(function(a){ return '<div>** ' + esc(a) + ' **</div>'; }).join('') +
+      '</div>';
+  }
+  var filaPrint = [], imprimindo = false;
+  function imprimirPedido(c, modo){ filaPrint.push(htmlPedidoCozinha(c, modo)); proximaImpressao(); }
+  function proximaImpressao(){
+    if (imprimindo || !filaPrint.length) return;
+    imprimindo = true;
+    var html = filaPrint.shift(), limpou = false;
+    function limpar(){
+      if (limpou) return; limpou = true;
+      document.body.classList.remove('print-online');
+      window.removeEventListener('afterprint', limpar);
+      setTimeout(function(){ imprimindo = false; proximaImpressao(); }, 2500);
+    }
+    setTimeout(function(){
+      $('online-print-conteudo').innerHTML = html;
+      document.body.classList.add('print-online');   // na impressao aparece so esta comanda, mesmo com outra janela aberta
+      window.addEventListener('afterprint', limpar);
+      try { window.print(); } catch(e){ console.warn('[online] imprimir', e); }
+      setTimeout(limpar, 1500);
+    }, 60);
+  }
+  window.onlineReimprimir = function(chave){
+    var c = state.mesas[chave || state.mesaAtual];
+    if (c && c.online) imprimirPedido(c, 'reimpressao');
+  };
+  window.onlineTesteImpressao = function(){
+    imprimirPedido({ online: { codigo: '0000', criadoEm: Date.now(), nome: 'Cliente de teste', tel: '11999990000', tipo: 'entrega',
+      endereco: { rua: 'Rua de Exemplo', numero: '123', bairro: 'Centro', complemento: 'casa', referencia: 'perto da praça' },
+      forma: 'dinheiro', cartao: 'debito', trocoPara: 100, obs: 'Isto é só um teste de impressão', taxa: 5, subtotal: 40.4, total: 45.4, avisos: [],
+      pedido: [{ nome: 'Carne c/ Mussarela', qty: 2, obs: 'sem cebola', adicionais: [{ nome: 'Catupiry' }] }, { nome: 'Caldo de Cana 500ml', qty: 1, obs: '', adicionais: [] }] } }, 'teste');
+  };
+
+  /* ---------- avisos na tela ---------- */
+  var actx = null;
+  function prepararSom(){ try { if (!actx) { var A = window.AudioContext || window.webkitAudioContext; if (A) actx = new A(); } if (actx && actx.state === 'suspended') actx.resume(); } catch(e){} }
+  document.addEventListener('pointerdown', prepararSom, { passive: true });
+  function tocar(){
+    try {
+      prepararSom(); if (!actx) return;
+      var t = actx.currentTime;
+      [0, 0.3, 0.6].forEach(function(dt){
+        var o = actx.createOscillator(), g = actx.createGain();
+        o.type = 'square'; o.frequency.value = 880;
+        g.gain.setValueAtTime(0.0001, t + dt); g.gain.exponentialRampToValueAtTime(0.25, t + dt + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.22);
+        o.connect(g); g.connect(actx.destination); o.start(t + dt); o.stop(t + dt + 0.25);
+      });
+    } catch(e){}
+  }
+  function toast(msg, aoTocar){
+    var v = $('online-toast'); if (v) v.remove();
+    var t = document.createElement('div');
+    t.id = 'online-toast'; t.className = 'no-print'; t.textContent = msg;
+    t.onclick = function(){ t.remove(); if (aoTocar) aoTocar(); };
+    document.body.appendChild(t);
+    setTimeout(function(){ if (t.parentNode) t.remove(); }, 15000);
+  }
+
+  /* ---------- situacao e botao no topo da tela de mesas ---------- */
+  function situacao(){
+    var d = dev();
+    if (!d.receber) return { cor: '#7f8c8d', txt: 'desligado neste computador' };
+    if (!O.fb) return O.fbErro ? { cor: '#c0392b', txt: 'sem conexão (recarregue a página)' } : { cor: '#7f8c8d', txt: 'conectando…' };
+    if (!O.pronto) return { cor: '#7f8c8d', txt: 'conectando…' };
+    if (!O.usuario) return { cor: '#c0392b', txt: 'entre de novo em Gerencial' };
+    if (!O.lider) return { cor: '#7f8c8d', txt: 'recebendo em outra aba deste computador' };
+    if (O.sinalErro) return { cor: '#c0392b', txt: O.sinalErro === 'permission-denied' ? 'sem permissão (Regras do Firebase)' : 'sem conexão com a nuvem' };
+    if (O.escutaErro) return { cor: '#c0392b', txt: O.escutaErro === 'permission-denied' ? 'sem permissão (Regras do Firebase)' : 'sem conexão com a nuvem' };
+    // sem internet a gravacao do sinal fica esperando: se demorar, avisa em vez de dizer que esta tudo bem
+    if (O.sinalPendente && Date.now() - O.sinalDesde > 30000) return { cor: '#c0392b', txt: 'sem conexão com a nuvem' };
+    if (O.ultimoSinal && Date.now() - O.ultimoSinal > 150000) return { cor: '#c0392b', txt: 'sem conexão com a nuvem' };
+    if (!caixaAberto()) return { cor: '#7f8c8d', txt: 'fechado (caixa fechado)' };
+    if (!dentroDoHorario()) return { cor: '#7f8c8d', txt: 'fechado (fora do horário dos pedidos online)' };
+    if (pausado()) return { cor: '#e67e22', txt: 'pausado' };
+    if (!O.ultimoSinal) return { cor: '#7f8c8d', txt: 'conectando…' };
+    return { cor: '#1e8449', txt: 'recebendo pedidos', ok: true };
+  }
+  function idsAguardando(){ return Object.keys(O.aguardando).filter(function(id){ return !O.aceitando[id]; }); }
+  function atualizarPilula(){
+    var b = $('btn-online'), d = dev(), esp = idsAguardando().length;
+    var mostrar = d.receber || esp > 0 || listaContas().length > 0;
+    if (!mostrar) { if (b) b.style.display = 'none'; return; }
+    if (!b) {
+      var area = document.querySelector('#tela-mesas .hdr-btns'); if (!area) return;
+      b = document.createElement('button'); b.id = 'btn-online'; b.className = 'btn btn-sm';
+      b.onclick = function(){ window.abrirPainelOnline(); };
+      area.insertBefore(b, area.firstChild);
+    }
+    var s = situacao();
+    b.style.display = '';
+    b.style.background = esp ? '#c0392b' : s.cor;
+    b.textContent = '📲 Online: ' + (esp ? esp + ' aguardando você' : s.txt);
+  }
+  function linhaPedidoEspera(id){
+    var d = O.aguardando[id] || {}, cli = d.cliente || {}, idade = Math.max(0, Math.round((Date.now() + O.offset - (ms(d.criadoEm) || Date.now())) / MIN));
+    return '<div class="on-ped espera"><div><b>#' + esc((digitos(d.codigo) + '0000').slice(0, 4)) + ' · ' + esc(limpo(cli.nome, 60) || 'Cliente') + '</b>' +
+      '<small>' + (d.tipo === 'entrega' ? 'Entrega' : 'Retirada') + ' · ' + brl(d.total) + ' · feito há ' + idade + ' min</small></div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn btn-green btn-sm" onclick="onlineAceitar(\'' + id + '\')">✅ Aceitar e imprimir</button>' +
+      '<button class="btn btn-gray btn-sm" onclick="onlineRecusar(\'' + id + '\')">Recusar</button></div></div>';
+  }
+  function htmlPedidosDoDia(){
+    var hoje = new Date().toDateString(), rot = { aberto: 'em aberto', finalizado: 'finalizado', cancelado: 'cancelado' };
+    var l = lerLS(CH_HIST, []).filter(function(x){ return new Date(x.recebidoEm || x.criadoEm).toDateString() === hoje; }).reverse();
+    if (!l.length) return '<p style="color:#888;font-size:.85em">Nenhum pedido pelo WhatsApp hoje.</p>';
+    var tot = l.reduce(function(s, x){ return s + (x.status === 'finalizado' ? Number(x.total) || 0 : 0); }, 0);
+    return l.map(function(x){
+      var aberta = x.status === 'aberto' && ID_OK.test(String(x.id)) && state.mesas['w_' + x.id] && !state.mesas['w_' + x.id].fechada;
+      return '<div class="on-ped"><div><b>' + soHora(x.recebidoEm || x.criadoEm) + ' · #' + esc(x.codigo) + ' · ' + esc(x.nome) + '</b>' +
+        '<small>' + (x.tipo === 'entrega' ? 'Entrega' : 'Retirada') + ' · ' + brl(x.total) + ' · ' + (rot[x.status] || esc(x.status)) + '</small></div>' +
+        (aberta ? '<button class="btn btn-blue btn-sm" onclick="fecharModal(\'modal-online\');abrirPedidoOnline(\'w_' + x.id + '\')">Abrir</button>' : '') + '</div>';
+    }).join('') + '<p style="color:#555;font-size:.85em;margin-top:6px">' + l.length + ' pedido(s) hoje · finalizados: <b>' + brl(tot) + '</b></p>';
+  }
+  function desenharPainel(){
+    var el = $('online-painel'); if (!el) return;
+    var s = situacao(), d = dev(), esp = idsAguardando();
+    el.innerHTML =
+      '<p style="font-size:.95em;margin-bottom:10px">Situação: <b style="color:' + s.cor + '">' + esc(s.txt) + '</b>' + (O.ultimoSinal && s.ok ? ' <small style="color:#888">(último sinal às ' + soHora(O.ultimoSinal) + ')</small>' : '') + '</p>' +
+      (d.receber && O.usuario && O.lider ? '<button class="btn btn-sm ' + (pausado() ? 'btn-green' : 'btn-gold') + '" onclick="onlinePausar(' + (pausado() ? 'false' : 'true') + ')">' + (pausado() ? '▶ Voltar a receber pedidos' : '⏸ Pausar os pedidos online') + '</button>' : '') +
+      (esp.length ? '<h4 style="color:var(--red);margin:14px 0 8px">Aguardando você aceitar</h4>' + esp.map(linhaPedidoEspera).join('') : '') +
+      '<h4 style="color:var(--red);margin:14px 0 8px">Pedidos de hoje</h4>' + htmlPedidosDoDia() +
+      '<p style="color:#888;font-size:.78em;margin-top:10px">Para configurar: Gerencial → Pedidos Online.</p>';
+  }
+  window.abrirPainelOnline = function(){ desenharPainel(); abrirModal('modal-online'); };
+  window.onlinePausar = function(sim){ gravarLS(CH_PAUSA, !!sim); sinal(); desenharPainel(); atualizarPilula(); };
+  // aviso que fica na tela (em qualquer tela do PDV) enquanto houver pedido esperando alguem aceitar
+  function avisoEspera(){
+    var n = idsAguardando().length, el = $('online-espera');
+    if (!n) { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement('div'); el.id = 'online-espera'; el.className = 'no-print';
+      el.onclick = function(){ window.abrirPainelOnline(); };
+      document.body.appendChild(el);
+    }
+    el.textContent = '📲 ' + n + (n === 1 ? ' pedido do WhatsApp aguardando' : ' pedidos do WhatsApp aguardando') + ' você aceitar. Toque aqui.';
+  }
+  function atualizarTudo(){
+    try { atualizarPilula(); avisoEspera(); } catch(e){}
+    try { if ($('modal-online') && $('modal-online').classList.contains('show')) desenharPainel(); } catch(e){}
+    try { if (telaAtiva('tela-admin') && $('admin-online') && $('admin-online').style.display !== 'none') desenharAdmin(false); } catch(e){ console.warn('[online] aba', e); }
+  }
+
+  /* ---------- ligacao com a nuvem ---------- */
+  function carregarFB(){
+    if (O.fbPromise) return O.fbPromise;
+    if (!window._pdvOnlineCarregar) { O.fbErro = 'modulo'; return Promise.reject(new Error('modulo')); }
+    O.fbPromise = window._pdvOnlineCarregar().then(function(fb){ O.fb = fb; O.fbErro = ''; fb.onAuth(aoMudarLogin); return fb; });
+    O.fbPromise.catch(function(e){ console.warn('[online] nuvem', e); O.fbErro = codErro(e); O.fbPromise = null; atualizarTudo(); });
+    return O.fbPromise;
+  }
+  function aoMudarLogin(u){
+    O.pronto = true; O.usuario = u;
+    if (u) ligar(); else desligar();
+    atualizarTudo();
+  }
+  function ligar(){
+    if (!O.escutaCfg) O.escutaCfg = O.fb.ouvirLoja('config', function(c){ O.config = c; O.cfgErro = ''; if (c) gravarLS(CH_CFG, c); atualizarTudo(); },
+      function(e){ O.cfgErro = codErro(e); O.escutaCfg = null; atualizarTudo(); });
+    O.ligacao = '';
+    gravarDev({});
+    testarLigacao();
+    if (dev().receber) tentarLiderar();
+    processarFila();
+  }
+  // gravacao de teste: mostra na aba se este login esta liberado nas Regras do Firebase
+  function testarLigacao(){
+    if (!O.fb || !O.usuario) return;
+    O.fb.gravarLoja('ligacao', { aparelho: dev().id }, 'em').then(function(){ O.ligacao = 'ok'; atualizarTudo(); }, function(e){ O.ligacao = codErro(e); atualizarTudo(); });
+  }
+  function desligar(){
+    if (O.escutaCfg) { try { O.escutaCfg(); } catch(e){} O.escutaCfg = null; }
+    pararEscuta();
+    O.ligacao = ''; O.ultimoSinal = 0; O.sinalErro = ''; O.sinalPendente = null;
+  }
+  function receberAtivo(){ return !!(O.fb && O.usuario && O.lider && dev().receber); }
+  // so uma aba do navegador recebe e imprime (evita comanda em dobro se o PDV estiver aberto duas vezes)
+  function tentarLiderar(){
+    if (O.lider) { iniciarRecebimento(); return; }
+    if (O.pedindoLock) return;
+    if (!navigator.locks || !navigator.locks.request) { O.lider = true; iniciarRecebimento(); return; }
+    O.pedindoLock = true;
+    navigator.locks.request('pdv-pedidos-online-candeiasjr', function(){
+      O.lider = true; iniciarRecebimento(); atualizarTudo();
+      return new Promise(function(){});   // segura a vez enquanto esta aba estiver aberta
+    }).catch(function(){ O.pedindoLock = false; });
+  }
+  function iniciarRecebimento(){
+    if (!receberAtivo()) return;
+    sinal(); iniciarEscuta();
+    publicarCardapio(false).catch(function(e){ console.warn('[online] cardapio', e); });
+  }
+  function pararEscuta(){ if (O.escuta) { try { O.escuta(); } catch(e){} O.escuta = null; } O.aguardando = {}; O.escutaErro = ''; }
+  // sinal de vida: a pagina do cliente so aceita pedido se este sinal for recente e o caixa estiver aberto
+  function sinal(){
+    if (!receberAtivo()) return;
+    if (O.sinalPendente) return;   // o sinal anterior ainda nao chegou na nuvem (sem internet): espera ele em vez de empilhar outros
+    var e = estadoLoja();
+    O.sinalPendente = e; O.sinalDesde = Date.now();
+    O.fb.gravarLoja('status', { aberto: e.aberto, pausado: e.pausado, aparelho: dev().id }, 'vistoEm').then(function(){
+      O.sinalPendente = null; O.ultimoSinal = Date.now(); O.sinalErro = '';
+      var agora = estadoLoja();
+      if (agora.aberto !== e.aberto || agora.pausado !== e.pausado) sinal();   // mudou enquanto gravava: manda o estado atual
+      atualizarTudo();
+    }, function(err){ O.sinalPendente = null; O.sinalErro = codErro(err); atualizarTudo(); });
+  }
+  var _salvarCaixaAnt = window.salvarCaixa;
+  window.salvarCaixa = function(){
+    var r = _salvarCaixaAnt.apply(this, arguments);
+    try { sinal(); } catch(e){}
+    return r;
+  };
+  function iniciarEscuta(){
+    if (O.escuta || !receberAtivo()) return;
+    O.escuta = O.fb.ouvirNovos(function(lista){
+      O.escutaErro = '';
+      var vistos = {};
+      lista.forEach(function(x){
+        if (!ID_OK.test(x.id) || O.feitos[x.id]) return;
+        vistos[x.id] = 1;
+        if (!O.aguardando[x.id]) O.aguardando[x.id] = x.dados || {};
+      });
+      Object.keys(O.aguardando).forEach(function(id){ if (!vistos[id] && !O.aceitando[id]) delete O.aguardando[id]; });
+      triagem(true);
+    }, function(e){ O.escutaErro = codErro(e); O.escuta = null; atualizarTudo(); });
+  }
+  function autosRecentes(){ var lim = Date.now() - 10 * MIN; O.autos = O.autos.filter(function(t){ return t > lim; }); return O.autos.length; }
+  function triagem(avisar){
+    var agora = Date.now() + O.offset, auto = dev().imprimir !== 'manual', novosEmEspera = 0;
+    Object.keys(O.aguardando).forEach(function(id){
+      if (O.aceitando[id]) return;
+      var d = O.aguardando[id], idade = agora - (ms(d.criadoEm) || agora);
+      if (idade > VELHO) { delete O.aguardando[id]; O.feitos[id] = 1; avisarNuvem(id, 'expirado'); return; }
+      if (auto && idade < FRESCO && autosRecentes() < MAX_AUTO) { O.autos.push(Date.now()); aceitar(id); return; }
+      if (!d._avisado) { d._avisado = true; novosEmEspera++; }
+    });
+    if (avisar && novosEmEspera) tocar();
+    atualizarTudo();
+  }
+  function aceitar(id){
+    if (O.aceitando[id] || !O.aguardando[id] || !receberAtivo()) return;
+    O.aceitando[id] = true;
+    var d = O.aguardando[id];
+    O.fb.reivindicar(id, { recebidoPor: dev().id }).then(function(ok){
+      delete O.aceitando[id]; delete O.aguardando[id]; O.feitos[id] = 1;
+      if (!ok) { atualizarTudo(); return; }   // outro computador ja recebeu este pedido
+      var c = montarConta(id, d), chave = 'w_' + id, m = contas();
+      state.mesas[chave] = c; m[chave] = 1;
+      salvarContas();
+      registrarHist(c, 'aberto');
+      imprimirPedido(c, 'novo');
+      tocar();
+      toast('📲 Novo pedido pelo WhatsApp: #' + c.online.codigo + ' · ' + c.online.nome, function(){ if (!document.querySelector('.modal.show')) irMesas(); });
+      if (telaAtiva('tela-mesas')) renderMesas();
+      atualizarTudo();
+    }, function(e){
+      delete O.aceitando[id];
+      console.warn('[online] receber pedido', e);
+      toast('Não consegui receber um pedido do WhatsApp agora (internet?). Vou tentar de novo.');
+      setTimeout(function(){ triagem(false); }, 15000);
+      atualizarTudo();
+    });
+  }
+  window.onlineAceitar = function(id){ if (ID_OK.test(String(id))) aceitar(id); };
+  window.onlineRecusar = function(id){
+    var d = O.aguardando[id]; if (!d || !ID_OK.test(String(id))) return;
+    if (!confirm('Recusar o pedido de ' + (limpo(d.cliente && d.cliente.nome, 60) || 'Cliente') + '?\n\nO cliente vê na página que o pedido foi cancelado.')) return;
+    delete O.aguardando[id]; O.feitos[id] = 1;
+    avisarNuvem(id, 'cancelado');
+    atualizarTudo();
+  };
+  // encerramento do pedido na nuvem (apaga de la o nome, telefone e endereco do cliente). Se estiver sem internet, tenta depois.
+  function avisarNuvem(id, status){
+    var f = lerLS(CH_FILA, []).filter(function(x){ return x && x.id !== id; });
+    f.push({ id: id, status: status });
+    gravarLS(CH_FILA, f.slice(-100));
+    processarFila();
+  }
+  function processarFila(){
+    if (!O.fb || !O.usuario) return;
+    lerLS(CH_FILA, []).forEach(function(x){
+      if (!x || !ID_OK.test(String(x.id))) return;
+      O.fb.fechar(x.id, x.status).then(function(){ tirarDaFila(x.id); }, function(e){ if (codErro(e) === 'not-found') tirarDaFila(x.id); else console.warn('[online] encerrar pedido na nuvem', codErro(e)); });
+    });
+  }
+  function tirarDaFila(id){ gravarLS(CH_FILA, lerLS(CH_FILA, []).filter(function(x){ return x && x.id !== id; })); }
+
+  /* ---------- cardapio publicado (o que a pagina do cliente mostra) ---------- */
+  function cardapioAtual(){
+    var porProd = lerLS('opg_adicionais_cj', {}), ap = {};
+    Object.keys(porProd || {}).forEach(function(id){
+      if (Array.isArray(porProd[id]) && porProd[id].length) ap[id] = porProd[id].map(function(a){ return { nome: String(a.nome || ''), preco: cent(a.preco) }; });
+    });
+    return {
+      produtos: (state.produtos || []).filter(function(p){ return p && p.id != null && p.nome; }).map(function(p){ return { id: p.id, nome: String(p.nome), preco: cent(p.preco), cat: String(p.cat || 'Outros') }; }),
+      adicionais: ADICIONAIS_DEFAULT.map(function(a){ return { nome: String(a.nome), preco: cent(a.preco) }; }),
+      catsAdicionais: CATS_COM_ADICIONAIS.slice(),
+      adicionaisProd: ap
+    };
+  }
+  function publicarCardapio(forcar){
+    if (!O.fb || !O.usuario) return Promise.resolve(false);
+    var c = cardapioAtual(), h = hashTxt(JSON.stringify(c)), pub = lerLS(CH_PUB, null);
+    if (!forcar && pub && pub.h === h) return Promise.resolve(false);
+    return O.fb.gravarLoja('cardapio', c, 'atualizadoEm').then(function(){ gravarLS(CH_PUB, { h: h, em: Date.now(), n: c.produtos.length }); atualizarTudo(); return true; });
+  }
+  var relogioCardapio = null;
+  function cardapioMudou(){
+    if (!receberAtivo()) return;
+    clearTimeout(relogioCardapio);
+    relogioCardapio = setTimeout(function(){ publicarCardapio(false).catch(function(e){ console.warn('[online] cardapio', e); }); }, 2500);
+  }
+  var _salvarProdutosAnt = window.salvarProdutos;
+  window.salvarProdutos = function(){ var r = _salvarProdutosAnt.apply(this, arguments); try { cardapioMudou(); } catch(e){} return r; };
+  var _salvarAddsAnt = window.salvarAdicionaisDoProd;
+  window.salvarAdicionaisDoProd = function(){ var r = _salvarAddsAnt.apply(this, arguments); try { cardapioMudou(); } catch(e){} return r; };
+
+  /* ---------- Gerencial > Pedidos Online ---------- */
+  function cfgPadrao(){
+    return { v: 1, loja: nomeLoja(), whatsapp: '', endereco: '', horario: '', aviso: '', janela: { de: '', ate: '' },
+             retirada: { ativa: true, tempo: 20 }, entrega: { ativa: true, taxa: 0, minimo: 0, tempo: 45, area: '' },
+             pagamentos: { pix: true, dinheiro: true, cartao: true }, pix: { chave: '', nome: '' }, catsOcultas: [] };
+  }
+  function cfgForm(){
+    var p = cfgPadrao(), c = cfg() || {};
+    return { v: 1, loja: c.loja || p.loja, whatsapp: c.whatsapp || '', endereco: c.endereco || '', horario: c.horario || '', aviso: c.aviso || '',
+             janela: Object.assign({}, p.janela, c.janela || {}),
+             retirada: Object.assign({}, p.retirada, c.retirada || {}), entrega: Object.assign({}, p.entrega, c.entrega || {}),
+             pagamentos: Object.assign({}, p.pagamentos, c.pagamentos || {}), pix: Object.assign({}, p.pix, c.pix || {}),
+             catsOcultas: Array.isArray(c.catsOcultas) ? c.catsOcultas : [] };
+  }
+  function campo(rot, id, valor, extra, classe){ return '<div class="on-c' + (classe ? ' ' + classe : '') + '"><label for="' + id + '">' + rot + '</label><input id="' + id + '" value="' + esc(valor) + '" ' + (extra || '') + '></div>'; }
+  function marca(id, rot, on, extra){ return '<label class="on-chk"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + ' ' + (extra || '') + '> ' + rot + '</label>'; }
+  function textoSaudacao(){
+    var c = cfg() || {};
+    return 'Olá! Aqui é ' + (c.loja || nomeLoja()) + ' 😊\n\nPara fazer seu pedido é só tocar no link, escolher os pastéis e enviar. Ele chega direto na nossa cozinha:\n' + linkPedido() + '\n\nSe preferir, escreva aqui que a gente te atende.';
+  }
+  function definirHtml(el, html){ if (el && el._html !== html) { el.innerHTML = html; el._html = html; } }
+  function htmlConexao(){
+    var ligacao = O.ligacao === 'ok' ? '<span class="on-ok">✅ Conectado e autorizado</span>' :
+      (O.ligacao === 'permission-denied' ? '<span class="on-ruim">❌ Este login ainda não está autorizado nas Regras do Firebase (confira o e-mail nas regras do guia).</span>' :
+      (O.ligacao ? '<span class="on-ruim">❌ Sem conexão com a nuvem (' + esc(O.ligacao) + ')</span>' : 'Conferindo…'));
+    return '<h4>Conexão</h4><p>Conectado como <b>' + esc(O.usuario.email) + '</b> · ' + ligacao + '</p>' +
+      '<button class="btn btn-gray btn-sm" onclick="onlineSair()">Sair deste login</button>';
+  }
+  function htmlComputador(){
+    var d = dev(), s = situacao(), pub = lerLS(CH_PUB, null);
+    return '<h4>Este computador</h4>' +
+      marca('on-receber', 'Receber os pedidos online neste computador (ligue só no computador do caixa)', d.receber, 'onchange="onlineDefinirReceber(this.checked)"') +
+      '<div class="on-linha" style="margin-top:8px"><div class="on-c"><label for="on-imprimir">Comanda na cozinha</label><select id="on-imprimir" onchange="onlineDefinirImprimir(this.value)">' +
+        '<option value="auto"' + (d.imprimir === 'auto' ? ' selected' : '') + '>Imprimir sozinho, assim que o pedido chegar</option>' +
+        '<option value="manual"' + (d.imprimir === 'manual' ? ' selected' : '') + '>Esperar eu tocar em Aceitar</option></select></div>' +
+        '<button class="btn btn-blue btn-sm" onclick="onlineTesteImpressao()">🖨️ Imprimir comanda de teste</button></div>' +
+      '<p>Situação: <b style="color:' + s.cor + '">' + esc(s.txt) + '</b>. ' +
+        (d.receber ? (pub ? 'Cardápio publicado em ' + horaCurta(pub.em) + ' (' + pub.n + ' produtos). Ele se atualiza sozinho quando você muda um produto ou preço.' : 'Publicando o cardápio…') : 'O cardápio da página é o do computador que recebe os pedidos.') + '</p>' +
+      (d.receber ? '<button class="btn btn-gray btn-sm" onclick="onlinePublicarCardapio()">🔄 Publicar o cardápio agora</button>' : '');
+  }
+  function htmlCampos(){
+    var c = cfgForm(), cats = [];
+    (state.produtos || []).forEach(function(p){ if (cats.indexOf(p.cat) < 0) cats.push(p.cat); });
+    return (cfg() ? '' : '<p class="on-ruim">Ainda não publicado: preencha e toque em Salvar e publicar.</p>') +
+      '<div class="on-linha">' + campo('Nome da loja', 'on-loja', c.loja, 'maxlength="40"') + campo('WhatsApp da loja (com DDD)', 'on-whats', telFmt(c.whatsapp), 'inputmode="tel" placeholder="(00) 00000-0000" maxlength="20"') + '</div>' +
+      '<div class="on-linha">' + campo('Endereço para retirada', 'on-endereco', c.endereco, 'maxlength="120" placeholder="Rua, número - bairro"') + campo('Horário de atendimento', 'on-horario', c.horario, 'maxlength="80" placeholder="Ex.: terça a domingo, das 18h às 23h"') + '</div>' +
+      '<div class="on-linha">' + campo('Aceitar pedido online a partir de', 'on-jan-de', c.janela.de, 'type="time"', 'curto') + campo('até', 'on-jan-ate', c.janela.ate, 'type="time"', 'curto') +
+        '<div class="on-c" style="flex:3 1 260px;font-size:.8em;color:#777;line-height:1.4;align-self:center">Opcional. Fora deste horário a página mostra fechado, mesmo com o caixa aberto. Em branco, vale só o caixa: abriu o caixa, recebe; fechou, para.</div></div>' +
+      '<div class="on-linha">' + campo('Recado no topo da página (opcional)', 'on-aviso', c.aviso, 'maxlength="160" placeholder="Ex.: hoje estamos sem caldo de cana"') + '</div>' +
+      '<div class="on-linha">' + '<div class="on-c">' + marca('on-ret', 'Aceitar retirada no balcão', c.retirada.ativa) + '</div>' + campo('Tempo da retirada (min)', 'on-ret-tempo', c.retirada.tempo, 'inputmode="numeric" maxlength="3"', 'curto') + '</div>' +
+      '<div class="on-linha">' + '<div class="on-c">' + marca('on-ent', 'Aceitar entrega', c.entrega.ativa) + '</div>' + campo('Taxa de entrega (R$)', 'on-ent-taxa', num(c.entrega.taxa), 'inputmode="decimal" maxlength="7"', 'curto') +
+        campo('Pedido mínimo (R$)', 'on-ent-min', num(c.entrega.minimo), 'inputmode="decimal" maxlength="7"', 'curto') + campo('Tempo da entrega (min)', 'on-ent-tempo', c.entrega.tempo, 'inputmode="numeric" maxlength="3"', 'curto') + '</div>' +
+      '<div class="on-linha">' + campo('Onde vocês entregam (opcional)', 'on-ent-area', c.entrega.area, 'maxlength="120" placeholder="Ex.: Candeias e Piedade"') + '</div>' +
+      '<div class="on-linha"><div class="on-c">' + marca('on-pg-pix', 'PIX', c.pagamentos.pix) + marca('on-pg-din', 'Dinheiro', c.pagamentos.dinheiro) + marca('on-pg-car', 'Cartão na maquininha', c.pagamentos.cartao) + '</div>' +
+        campo('Chave PIX', 'on-pix-chave', c.pix.chave, 'maxlength="80" autocomplete="off"') + campo('Nome de quem recebe o PIX', 'on-pix-nome', c.pix.nome, 'maxlength="60"') + '</div>' +
+      '<div class="on-c" style="margin-bottom:10px"><label>Categorias que NÃO aparecem na página (marque para esconder)</label><div class="on-cats">' +
+        cats.map(function(k, i){ return '<label><input type="checkbox" class="on-cat" data-i="' + i + '"' + (c.catsOcultas.indexOf(k) >= 0 ? ' checked' : '') + '> ' + esc(k) + '</label>'; }).join('') + '</div></div>';
+  }
+  function htmlLink(){
+    return '<h4>Link para mandar aos clientes</h4>' +
+      '<div class="on-linha"><div class="on-c"><input id="on-link" readonly value="' + esc(linkPedido()) + '" onclick="this.select()"></div>' +
+        '<button class="btn btn-blue btn-sm" onclick="onlineCopiar(\'on-link\',this)">Copiar link</button>' +
+        '<a class="btn btn-gray btn-sm" href="' + esc(linkPedido()) + '" target="_blank" rel="noopener" style="text-decoration:none">Abrir a página</a></div>' +
+      '<p>Texto pronto para a <b>mensagem de saudação</b> do WhatsApp Business:</p>' +
+      '<textarea class="on-copia" id="on-saudacao" rows="7" readonly onclick="this.select()">' + esc(textoSaudacao()) + '</textarea>' +
+      '<button class="btn btn-blue btn-sm" style="margin-top:8px" onclick="onlineCopiar(\'on-saudacao\',this)">Copiar texto</button>';
+  }
+  // Desenha a aba. As partes de situacao se atualizam sozinhas; os campos da loja so sao redesenhados
+  // se ninguem estiver digitando neles (para nao apagar o que foi digitado).
+  function desenharAdmin(tudo){
+    var el = $('admin-online'); if (!el) return;
+    var topo = '<div class="cp-topo"><h3 style="color:#128c7e;margin:0">📲 Pedidos Online (WhatsApp)</h3>' +
+      '<div class="cp-sub">O cliente toca no link que você manda pelo WhatsApp, monta o pedido e envia. O pedido aparece aqui como um cartão na tela de mesas e a comanda sai na cozinha com o nome e o telefone dele.</div></div>';
+    var modo = !O.fb ? 'nuvem' : (!O.pronto ? 'espera' : (!O.usuario ? 'login' : 'painel'));
+    var antes = el.getAttribute('data-modo');
+    if (modo === 'nuvem' || modo === 'espera') {
+      el.setAttribute('data-modo', modo);
+      el.innerHTML = topo + '<div class="on-caixa"><p>' + (modo === 'nuvem' && O.fbErro ? '<span class="on-ruim">Não consegui conectar na nuvem.</span> Confira a internet e recarregue a página (F5).' : 'Conectando…') + '</p></div>';
+      if (modo === 'nuvem' && !O.fbErro) carregarFB().catch(function(){});
+      return;
+    }
+    if (modo === 'login') {
+      if (antes === 'login' && !tudo && $('on-email')) return;   // nao apaga o que esta sendo digitado
+      el.setAttribute('data-modo', modo);
+      el.innerHTML = topo + '<div class="on-caixa"><h4>Entrar com o login do caixa</h4>' +
+        '<p>Use o e-mail e a senha do usuário que você criou no Firebase só para o PDV (passo a passo no guia). Este computador fica conectado até você sair.</p>' +
+        '<div class="on-linha">' + campo('E-mail', 'on-email', '', 'type="email" autocomplete="username"') + campo('Senha', 'on-senha', '', 'type="password" autocomplete="current-password" onkeydown="if(event.key===\'Enter\')onlineEntrar()"') +
+        '<button class="btn btn-green" id="on-btn-entrar" onclick="onlineEntrar()">Entrar</button></div>' +
+        '<div class="on-msg on-ruim" id="on-login-msg">' + esc(O.loginMsg) + '</div></div>';
+      return;
+    }
+    if (tudo || antes !== 'painel' || !$('on-form')) {
+      el.setAttribute('data-modo', modo);
+      el.innerHTML = topo + '<div class="on-caixa" id="on-sec-conexao"></div><div class="on-caixa" id="on-sec-pc"></div>' +
+        '<div class="on-caixa"><h4>Dados da loja (aparecem na página do cliente)</h4><div id="on-form"></div>' +
+          '<button class="btn btn-green" id="on-btn-salvar" onclick="onlineSalvarConfig()">💾 Salvar e publicar</button><div class="on-msg" id="on-cfg-msg"></div></div>' +
+        '<div class="on-caixa" id="on-sec-link"></div><div class="on-caixa" id="on-sec-hoje"></div>';
+      O.formSujo = false;
+      $('on-form').addEventListener('input', function(){ O.formSujo = true; });
+    }
+    if (!O.formSujo) definirHtml($('on-form'), htmlCampos());
+    definirHtml($('on-sec-conexao'), htmlConexao());
+    definirHtml($('on-sec-pc'), htmlComputador());
+    definirHtml($('on-sec-link'), htmlLink());
+    definirHtml($('on-sec-hoje'), '<h4>Pedidos de hoje</h4>' + htmlPedidosDoDia());
+  }
+  window.gerarAdminOnline = function(){ desenharAdmin(true); };
+  window.onlineEntrar = function(){
+    var email = ($('on-email').value || '').trim(), senha = $('on-senha').value || '', msg = $('on-login-msg'), b = $('on-btn-entrar');
+    if (!email || !senha) { msg.textContent = 'Preencha o e-mail e a senha.'; return; }
+    b.disabled = true; msg.textContent = '';
+    O.fb.entrar(email, senha).then(function(){ O.loginMsg = ''; }, function(e){
+      var c = codErro(e), t = 'Não consegui entrar (' + c + ').';
+      if (/invalid-credential|wrong-password|user-not-found|invalid-email|missing-password|invalid-login/.test(c)) t = 'E-mail ou senha incorretos.';
+      else if (/too-many-requests/.test(c)) t = 'Muitas tentativas. Espere alguns minutos e tente de novo.';
+      else if (/network-request-failed/.test(c)) t = 'Sem internet. Confira a conexão e tente de novo.';
+      else if (/operation-not-allowed/.test(c)) t = 'O login por e-mail e senha ainda não foi ligado no Firebase (passo 2 do guia).';
+      O.loginMsg = t; b.disabled = false; msg.textContent = t;
+    });
+  };
+  window.onlineSair = function(){
+    if (!confirm('Sair do login do caixa neste computador?\n\nEle deixa de receber os pedidos online até alguém entrar de novo.')) return;
+    var fim = function(){ O.fb.sair(); };
+    if (receberAtivo()) O.fb.gravarLoja('status', { aberto: false, pausado: false, aparelho: dev().id }, 'vistoEm').then(fim, fim); else fim();
+  };
+  window.onlineDefinirReceber = function(on){
+    if (on && !O.usuario) { alert('Entre com o login do caixa primeiro.'); return; }
+    if (on) { gravarDev({ receber: true }); tentarLiderar(); }
+    else {
+      if (receberAtivo()) O.fb.gravarLoja('status', { aberto: false, pausado: false, aparelho: dev().id }, 'vistoEm').catch(function(){});
+      gravarDev({ receber: false }); pararEscuta(); O.ultimoSinal = 0;
+    }
+    atualizarTudo();
+  };
+  window.onlineDefinirImprimir = function(v){ gravarDev({ imprimir: v === 'manual' ? 'manual' : 'auto' }); triagem(false); };
+  window.onlinePublicarCardapio = function(){
+    publicarCardapio(true).then(function(){ alert('Cardápio publicado na página de pedidos.'); }, function(e){ alert('Não consegui publicar o cardápio (' + codErro(e) + ').'); });
+  };
+  function lerValor(s){ s = String(s || '').replace(/[R$\s]/g, ''); if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.'); var n = parseFloat(s); return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0; }
+  function inteiro(s, def, max){ var n = parseInt(digitos(s), 10); return (n > 0 && n <= max) ? n : def; }
+  window.onlineSalvarConfig = function(){
+    function v(id){ var e = $(id); return e ? String(e.value || '').trim() : ''; }
+    function on(id){ var e = $(id); return !!(e && e.checked); }
+    var msg = $('on-cfg-msg'), b = $('on-btn-salvar');
+    function erro(t){ msg.className = 'on-msg on-ruim'; msg.textContent = t; }
+    var cats = []; (state.produtos || []).forEach(function(p){ if (cats.indexOf(p.cat) < 0) cats.push(p.cat); });
+    var ocultas = []; Array.prototype.forEach.call(document.querySelectorAll('#on-form .on-cat'), function(c){ if (c.checked && cats[+c.getAttribute('data-i')] != null) ocultas.push(cats[+c.getAttribute('data-i')]); });
+    var whats = digitos(v('on-whats'));
+    var novo = { v: 1, loja: v('on-loja').slice(0, 40) || nomeLoja(), whatsapp: whats, endereco: v('on-endereco').slice(0, 120), horario: v('on-horario').slice(0, 80), aviso: v('on-aviso').slice(0, 160),
+      janela: { de: v('on-jan-de').slice(0, 5), ate: v('on-jan-ate').slice(0, 5) },
+      retirada: { ativa: on('on-ret'), tempo: inteiro(v('on-ret-tempo'), 20, 300) },
+      entrega: { ativa: on('on-ent'), taxa: lerValor(v('on-ent-taxa')), minimo: lerValor(v('on-ent-min')), tempo: inteiro(v('on-ent-tempo'), 45, 300), area: v('on-ent-area').slice(0, 120) },
+      pagamentos: { pix: on('on-pg-pix'), dinheiro: on('on-pg-din'), cartao: on('on-pg-car') },
+      pix: { chave: v('on-pix-chave').slice(0, 80), nome: v('on-pix-nome').slice(0, 60) }, catsOcultas: ocultas };
+    if (whats.length < 10 || whats.length > 13) return erro('Preencha o WhatsApp da loja com DDD.');
+    if (!novo.retirada.ativa && !novo.entrega.ativa) return erro('Deixe ligada pelo menos uma opção: retirada ou entrega.');
+    if (!novo.pagamentos.pix && !novo.pagamentos.dinheiro && !novo.pagamentos.cartao) return erro('Deixe ligada pelo menos uma forma de pagamento.');
+    if (novo.entrega.taxa > 200) return erro('Confira a taxa de entrega.');
+    if ((novo.janela.de || novo.janela.ate) && (minutosDe(novo.janela.de) < 0 || minutosDe(novo.janela.ate) < 0)) return erro('Preencha os dois horários dos pedidos online (ou deixe os dois em branco).');
+    b.disabled = true; msg.className = 'on-msg'; msg.textContent = 'Publicando…';
+    O.fb.gravarLoja('config', novo, 'atualizadoEm').then(function(){
+      O.config = novo; gravarLS(CH_CFG, novo); O.formSujo = false; b.disabled = false; sinal();
+      msg.className = 'on-msg on-ok'; msg.textContent = '✅ Publicado. A página do cliente já mostra estes dados.';
+      setTimeout(function(){ if (msg.textContent.indexOf('Publicado') >= 0) msg.textContent = ''; }, 8000);
+      if (receberAtivo()) publicarCardapio(false).catch(function(){});
+      atualizarTudo();
+    }, function(e){
+      b.disabled = false;
+      erro(codErro(e) === 'permission-denied' ? 'A nuvem recusou: este login não está autorizado nas Regras do Firebase.' : 'Não consegui publicar (' + codErro(e) + '). Confira a internet e tente de novo.');
+    });
+  };
+  window.onlineCopiar = function(id, botao){
+    var el = $(id); if (!el) return;
+    var feito = function(){ var a = botao.textContent; botao.textContent = '✅ Copiado'; setTimeout(function(){ botao.textContent = a; }, 1800); };
+    el.focus(); el.select();
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(el.value).then(feito, function(){ try { document.execCommand('copy'); feito(); } catch(e){} });
+    else { try { document.execCommand('copy'); feito(); } catch(e){} }
+  };
+
+  /* ---------- relogio do modulo ---------- */
+  function acertarRelogio(){
+    // hora do servidor do site: serve para saber ha quanto tempo um pedido foi feito mesmo com o relogio do computador errado
+    try {
+      fetch(location.pathname, { method: 'HEAD', cache: 'no-store' }).then(function(r){ var d = Date.parse(r.headers.get('date') || ''); if (d) O.offset = d - Date.now(); }).catch(function(){});
+    } catch(e){}
+  }
+  function tique(){
+    if (!O.fb && dev().existe) carregarFB().catch(function(){});
+    if (O.ligacao && O.ligacao !== 'ok') testarLigacao();
+    if (receberAtivo()) {
+      sinal(); iniciarEscuta(); triagem(false);
+      publicarCardapio(false).catch(function(){});   // so grava se o cardapio mudou ou se a ultima tentativa falhou
+      if (idsAguardando().length) tocar();
+    }
+    processarFila();
+    atualizarPilula();
+  }
+  setInterval(tique, MIN);
+  setInterval(acertarRelogio, 60 * MIN);
+  function comecar(){
+    acertarRelogio();
+    try { contas(); if (telaAtiva('tela-mesas')) renderMesas(); } catch(e){}
+    if (dev().existe) carregarFB().catch(function(){});
+  }
+  if (document.readyState === 'complete') setTimeout(comecar, 800);
+  else window.addEventListener('load', function(){ setTimeout(comecar, 800); });
+})();
+</script>
+<script type="module">
+// Ligacao do modulo Pedidos Online com o Firebase. Usa uma instancia separada do app (com login do caixa),
+// para nao mudar em nada a sincronizacao que o PDV ja faz sem login. So e carregada quando o recurso e usado.
+window._pdvOnlineCarregar = (() => {
+  let pronto = null;
+  return () => pronto || (pronto = (async () => {
+    const base = 'https://www.gstatic.com/firebasejs/10.14.0/';
+    const appMod = await import(base + 'firebase-app.js');
+    const fs = await import(base + 'firebase-firestore.js');
+    const au = await import(base + 'firebase-auth.js');
+    const app = appMod.initializeApp(appMod.getApp().options, 'pedidos-online');
+    const db = fs.getFirestore(app), auth = au.getAuth(app);
+    const emu = window.__FB_EMU__;   // usado apenas nos testes locais (emulador do Firebase)
+    if (emu) { fs.connectFirestoreEmulator(db, emu.host, emu.firestore); au.connectAuthEmulator(auth, 'http://' + emu.host + ':' + emu.auth, { disableWarnings: true }); }
+    const LOJA = 'loja_online_candeiasjr', PEDIDOS = 'pedidos_online_candeiasjr';
+    return {
+      onAuth: cb => au.onAuthStateChanged(auth, u => cb(u ? { email: u.email || '', uid: u.uid } : null)),
+      entrar: (email, senha) => au.signInWithEmailAndPassword(auth, email, senha),
+      sair: () => au.signOut(auth),
+      gravarLoja: (id, dados, campoHora) => fs.setDoc(fs.doc(db, LOJA, id), campoHora ? Object.assign({}, dados, { [campoHora]: fs.serverTimestamp() }) : dados),
+      ouvirLoja: (id, cb, erro) => fs.onSnapshot(fs.doc(db, LOJA, id), s => cb(s.exists() ? s.data() : null), erro),
+      ouvirNovos: (cb, erro) => fs.onSnapshot(fs.query(fs.collection(db, PEDIDOS), fs.where('status', '==', 'novo')),
+        s => { const l = []; s.forEach(d => l.push({ id: d.id, dados: d.data() })); cb(l); }, erro),
+      // so um computador fica com o pedido: troca de 'novo' para 'recebido' numa transacao
+      reivindicar: (id, extra) => fs.runTransaction(db, async tx => {
+        const ref = fs.doc(db, PEDIDOS, id), s = await tx.get(ref);
+        if (!s.exists() || s.data().status !== 'novo') return false;
+        tx.update(ref, Object.assign({ status: 'recebido', recebidoEm: fs.serverTimestamp() }, extra || {}));
+        return true;
+      }),
+      // encerra o pedido e apaga da nuvem os dados pessoais do cliente
+      fechar: (id, status) => fs.updateDoc(fs.doc(db, PEDIDOS, id), { status, fechadoEm: fs.serverTimestamp(),
+        cliente: fs.deleteField(), endereco: fs.deleteField(), obs: fs.deleteField(), itens: fs.deleteField(), pagamento: fs.deleteField() })
+    };
+  })().catch(e => { pronto = null; throw e; }));
+})();
+</script>
+<!-- ===== FIM MODULO PEDIDOS ONLINE ===== -->
 </body>
 </html>
