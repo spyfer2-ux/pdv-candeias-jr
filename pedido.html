@@ -39,6 +39,7 @@ a{color:inherit}
 .selo::before{content:'';width:10px;height:10px;border-radius:50%;background:var(--marrom-suave)}
 .selo.aberto{color:var(--verde)} .selo.aberto::before{background:var(--verde)}
 .selo.fechado{color:var(--vermelho-escuro)} .selo.fechado::before{background:var(--vermelho)}
+.selo.modo{padding:3px 12px;background:var(--marrom);color:var(--branco)} .selo.modo::before{display:none}
 
 .aviso{margin:12px 16px 0;padding:12px 14px;border-radius:12px;background:var(--branco);border:2px solid var(--vermelho);font-weight:600;font-size:.98rem}
 .aviso.neutro{border-color:var(--linha)}
@@ -258,6 +259,9 @@ a{color:inherit}
   var LS = { carrinho: 'cj_pedido_carrinho', dados: 'cj_pedido_dados', ultimo: 'cj_pedido_ultimo' };
   var JANELA_ABERTO = 210000;   // a loja conta como aberta se o PDV deu sinal nos ultimos 3,5 minutos
   var MAX_LINHAS = 40, MAX_QTD = 50;
+  // Opcao que o cliente tocou na mensagem do WhatsApp: pedido.html?retirada ou pedido.html?entrega
+  var TIPO_LINK = (function(){ var q = ((location.search || '') + (location.hash || '')).toLowerCase(); return /[?&#=]entrega(?![a-z0-9])/.test(q) ? 'entrega' : (/[?&#=]retirada(?![a-z0-9])/.test(q) ? 'retirada' : ''); })();
+  var tipoTrocado = false;      // o cliente trocou a opcao no proprio pedido: a do link deixa de valer
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
   function cent(n){ return Math.round((Number(n) || 0) * 100) / 100; }
@@ -281,17 +285,29 @@ a{color:inherit}
     if (S.status && S.status.aberto && S.status.pausado && sinalRecente()) return 'Não estamos recebendo pedidos por aqui neste momento. Tente de novo em alguns minutos.';
     return 'A pastelaria está fechada agora.' + (cfg().horario ? ' Atendimento: ' + cfg().horario + '.' : '');
   }
+  function ativa(t){ var o = cfg()[t]; return !!(o && o.ativa); }
+  // Quem veio pelo link de uma opcao ve no topo a opcao em que esta (a do link, ou a que trocou depois no pedido)
+  function modoDoLink(){ if (!TIPO_LINK) return ''; var t = tipoAtual(); return (t && ativa(t)) ? t : ''; }
   function renderSituacao(){
     var el = $('situacao');
     if (!S.cardapio && !S.config) return;
     var ab = lojaAberta(), c = cfg(), partes = [];
     partes.push('<span class="selo ' + (ab ? 'aberto' : 'fechado') + '">' + (ab ? 'Aberto agora' : 'Fechado agora') + '</span>');
-    if (c.retirada && c.retirada.ativa) partes.push('<span>Retirada em cerca de ' + esc(c.retirada.tempo || 20) + ' min</span>');
-    if (c.entrega && c.entrega.ativa) partes.push('<span>Entrega em cerca de ' + esc(c.entrega.tempo || 45) + ' min' + (Number(c.entrega.taxa) > 0 ? ', taxa de ' + brl(c.entrega.taxa) : '') + '</span>');
+    var m = modoDoLink();
+    if (m === 'retirada') partes.push('<span class="selo modo">Retirada</span><span>Pronto em cerca de ' + esc(c.retirada.tempo || 20) + ' min</span>' + (c.endereco ? '<span>' + esc(c.endereco) + '</span>' : ''));
+    else if (m === 'entrega') partes.push('<span class="selo modo">Entrega</span><span>Chega em cerca de ' + esc(c.entrega.tempo || 45) + ' min, ' + (Number(c.entrega.taxa) > 0 ? 'taxa de ' + brl(c.entrega.taxa) : 'entrega grátis') + '</span>' +
+      (Number(c.entrega.minimo) > 0 ? '<span>Pedido mínimo de ' + brl(c.entrega.minimo) + '</span>' : ''));
+    else {
+      if (c.retirada && c.retirada.ativa) partes.push('<span>Retirada em cerca de ' + esc(c.retirada.tempo || 20) + ' min</span>');
+      if (c.entrega && c.entrega.ativa) partes.push('<span>Entrega em cerca de ' + esc(c.entrega.tempo || 45) + ' min' + (Number(c.entrega.taxa) > 0 ? ', taxa de ' + brl(c.entrega.taxa) : '') + '</span>');
+    }
     el.innerHTML = partes.join('');
     var av = $('aviso-topo'), html = '';
     if (!ab) html += '<div class="aviso">' + esc(motivoFechado()) + (S.config ? ' Você pode ver o cardápio e deixar o pedido montado.' : '') +
       (numeroWhats() ? ' <a href="https://wa.me/' + numeroWhats() + '" target="_blank" rel="noopener">Chamar no WhatsApp</a>' : '') + '</div>';
+    if (S.config && TIPO_LINK && !ativa(TIPO_LINK)) html += '<div class="aviso neutro">' + (TIPO_LINK === 'entrega'
+      ? 'No momento não estamos fazendo entrega por aqui.' + (ativa('retirada') ? ' Você pode pedir para retirar na pastelaria.' : '')
+      : 'No momento não temos retirada por aqui.' + (ativa('entrega') ? ' Você pode pedir por entrega.' : '')) + '</div>';
     if (c.aviso) html += '<div class="aviso neutro">' + esc(c.aviso) + '</div>';
     av.innerHTML = html;
     atualizarEnviar();
@@ -397,6 +413,7 @@ a{color:inherit}
     $('txt-entrega').textContent = obsEnt.join('. ');
     $('taxa-entrega').textContent = ent ? (Number(c.entrega.taxa) > 0 ? '+ ' + num(c.entrega.taxa) : 'Grátis') : '';
     $('op-pix').hidden = !pg.pix; $('op-dinheiro').hidden = !pg.dinheiro; $('op-cartao').hidden = !pg.cartao;
+    if (TIPO_LINK && !tipoTrocado && ativa(TIPO_LINK)) marcar('tipo', TIPO_LINK);
     var t = tipoAtual();
     if (!t || (t === 'retirada' && !ret) || (t === 'entrega' && !ent)) marcar('tipo', ret ? 'retirada' : (ent ? 'entrega' : ''));
     var p = pgtoAtual();
@@ -621,7 +638,10 @@ a{color:inherit}
   $('item-adicionar').addEventListener('click', adicionarItem);
   $('btn-enviar').addEventListener('click', enviar);
   $('env-novo').addEventListener('click', novoPedido);
-  $('fundo-pedido').addEventListener('change', function(){ renderConta(); guardarDados(); });
+  $('fundo-pedido').addEventListener('change', function(ev){
+    if (ev.target && ev.target.name === 'tipo') { tipoTrocado = true; renderSituacao(); }
+    renderConta(); guardarDados();
+  });
   $('fundo-pedido').addEventListener('input', function(ev){
     if (ev.target.id === 'cli-tel') ev.target.value = telFmt(ev.target.value);
     if (ev.target.id === 'end-cep') { var d = digitos(ev.target.value).slice(0, 8); ev.target.value = d.length > 5 ? d.slice(0, 5) + '-' + d.slice(5) : d; if (d.length === 8) buscarCep(); }
