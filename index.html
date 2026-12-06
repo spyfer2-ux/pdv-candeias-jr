@@ -1639,6 +1639,13 @@ function gerarRelatorios() {
       return '<button class="tab rel-per-tab ' + (i===4?'on':'') + '" data-per="' + pid + '" onclick="filtrarRelPeriodo(\'' + pid + '\')">' + p + '</button>';
     }).join('') +
     '<select id="rel-mes-sel" class="tab" onchange="filtrarRelPeriodo(this.value || \'todos\')" title="Escolher um mês" style="outline:none"></select>' +
+    '<button class="tab rel-per-tab" data-per="dia" onclick="relAbrirDia()" title="Ver o faturamento de qualquer dia">📅 Personalizado</button>' +
+    '</div>' +
+    '<div id="rel-dia-barra" class="no-print" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;margin:-8px 0 14px">' +
+      '<span style="font-size:.85em;font-weight:700;color:#555">Dia:</span>' +
+      '<button type="button" class="tab" onclick="relMudarDia(-1)" title="Dia anterior" aria-label="Dia anterior">◀</button>' +
+      '<input type="date" id="rel-dia" class="tab" onchange="relEscolherDia(this.value)" onblur="relAtualizarDia(true)" aria-label="Dia do relatório" style="color:#333;background:#fff;outline:none;font-family:inherit;cursor:text">' +
+      '<button type="button" class="tab" id="rel-dia-prox" onclick="relMudarDia(1)" title="Dia seguinte" aria-label="Dia seguinte">▶</button>' +
     '</div>' +
     '<div id="rel-nuvem-status" class="no-print" style="font-size:.8em;color:#888;margin:4px 0 10px"></div>' +
     '<div id="rel-periodo-content">' + gerarRelConteudo(relTodasVendas()) + '</div>';
@@ -1650,6 +1657,7 @@ function gerarRelatorios() {
 
 function filtrarRelPeriodo(periodo) {
   window._relPeriodoAtual = periodo;
+  var diaAntes = window._relDia;
   var vendas = relTodasVendas();
   var agora = new Date();
   var semAgo = new Date(agora - 7*24*3600000);
@@ -1662,14 +1670,50 @@ function filtrarRelPeriodo(periodo) {
   else if (periodo === 'mes') filtrada = vendas.filter(function(v){ var d=new Date(v.data); return (d.getMonth()+'-'+d.getFullYear()) === mesAtual; });
   else if (periodo === 'ano') filtrada = vendas.filter(function(v){ return new Date(v.data).getFullYear() === anoAtual; });
   else if (/^m:\d{4}-\d{2}$/.test(periodo)) { var chave = periodo.slice(2); filtrada = vendas.filter(function(v){ var d = new Date(v.data); return !isNaN(d) && relChaveMes(d) === chave; }); }
+  else if (relEhDia(periodo)) { var dia = periodo.slice(2); window._relDia = dia; filtrada = vendas.filter(function(v){ var d = new Date(v.data); return !isNaN(d) && relChaveDia(d) === dia; }); }
   else filtrada = vendas;
   var cont = document.getElementById('rel-periodo-content');
-  if (cont) cont.innerHTML = gerarRelConteudo(filtrada);
+  if (cont) cont.innerHTML = (relEhDia(periodo) ? '<h3 id="rel-dia-titulo" style="color:var(--red);margin:0 0 12px">' + relNomeDia(periodo.slice(2)) + '</h3>' : '') + gerarRelConteudo(filtrada);
   document.querySelectorAll('.rel-per-tab').forEach(function(el){
-    el.classList.toggle('on', el.getAttribute('data-per') === periodo);
+    var per = el.getAttribute('data-per');
+    el.classList.toggle('on', per === periodo || (per === 'dia' && relEhDia(periodo)));
   });
   relAtualizarMeses();
+  relAtualizarDia(window._relDia !== diaAntes);
   relAtualizarStatus();
+}
+
+// ----- Aba Personalizado: faturamento de qualquer dia, mesmo depois que o dia passou -----
+window._relDia = '';   // ultimo dia escolhido, no formato AAAA-MM-DD
+function relEhDia(periodo) { return /^d:\d{4}-\d{2}-\d{2}$/.test(periodo || ''); }
+function relChaveDia(d) { return relChaveMes(d) + '-' + ('0' + d.getDate()).slice(-2); }
+function relDataDeChave(k) { var p = String(k).split('-'); return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])); }
+function relDiaVizinho(k, passo) { var d = relDataDeChave(k); d.setDate(d.getDate() + passo); return relChaveDia(d); }
+function relNomeDia(k) {
+  var hoje = relChaveDia(new Date());
+  var nome = relDataDeChave(k).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+  return nome.charAt(0).toUpperCase() + nome.slice(1) + (k === hoje ? ' (hoje)' : k === relDiaVizinho(hoje, -1) ? ' (ontem)' : '');
+}
+// Abre no ultimo dia escolhido; na primeira vez, em ontem (o dia de hoje ja tem a aba Hoje)
+function relAbrirDia() { filtrarRelPeriodo('d:' + (window._relDia || relDiaVizinho(relChaveDia(new Date()), -1))); }
+function relEscolherDia(valor) {
+  // Quem digita a data no teclado passa por datas pela metade (ano 0002) e por dias futuros (troca o dia antes de trocar o mes).
+  // Essas nao mudam o relatorio e o campo fica como esta, para a pessoa terminar de digitar; ao sair do campo, ele volta para o dia da tela.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(valor || '') || valor < '2000-01-01' || valor > relChaveDia(new Date())) return;
+  filtrarRelPeriodo('d:' + valor);
+}
+function relMudarDia(passo) { filtrarRelPeriodo('d:' + relDiaVizinho(window._relDia || relChaveDia(new Date()), passo)); }
+function relVerDia(k) { filtrarRelPeriodo('d:' + relChaveDia(relDataDeChave(k))); var el = document.getElementById('admin-rel'); if (el && el.scrollIntoView) el.scrollIntoView(); }
+// acertar = true: o dia mudou (setas, lista de dias) ou a pessoa saiu do campo; o campo passa a mostrar o dia da tela de qualquer jeito
+function relAtualizarDia(acertar) {
+  var barra = document.getElementById('rel-dia-barra'), campo = document.getElementById('rel-dia'), prox = document.getElementById('rel-dia-prox');
+  if (!barra || !campo) return;
+  var ativo = relEhDia(window._relPeriodoAtual), hoje = relChaveDia(new Date());
+  barra.style.display = ativo ? 'flex' : 'none';
+  // so mexe no campo quando precisa: mexer nele no meio da digitacao faz o navegador voltar para o primeiro pedaco da data
+  if (campo.max !== hoje) campo.max = hoje;
+  if (ativo && campo.value !== window._relDia && (acertar === true || document.activeElement !== campo)) campo.value = window._relDia;
+  if (prox) { prox.disabled = !ativo || window._relDia >= hoje; prox.style.opacity = prox.disabled ? '.35' : ''; prox.style.cursor = prox.disabled ? 'default' : ''; }
 }
 
 // Lista de meses que tem vendas (mais recente primeiro), com a quantidade de vendas
@@ -1733,7 +1777,7 @@ function gerarRelConteudo(vendas) {
   // Vendas por dia (últimos 30 dias)
   var diaVendas = {};
   vendas.forEach(function(v){ var d=new Date(v.data).toLocaleDateString('pt-BR'); diaVendas[d]=(diaVendas[d]||0)+v.totalGeral; });
-  var diasOrdenados = Object.keys(diaVendas).sort(function(a,b){ return new Date(a.split('/').reverse().join('-'))-new Date(b.split('/').reverse().join('-')); }).slice(-14);
+  var diasOrdenados = Object.keys(diaVendas).sort(function(a,b){ return new Date(a.split('/').reverse().join('-'))-new Date(b.split('/').reverse().join('-')); }).slice(-31);
 
   var colorsBar = ['#c0392b','#e74c3c','#2980b9','#27ae60','#f39c12','#9b59b6','#1abc9c','#e67e22','#d35400','#2c3e50'];
 
@@ -1784,12 +1828,13 @@ function gerarRelConteudo(vendas) {
     }).join('') + '</div>' +
 
     '<h4 style="color:var(--red);margin-bottom:12px;margin-top:20px">📅 Vendas por Dia</h4>' +
+    '<div class="no-print" style="font-size:.8em;color:#888;margin:-6px 0 10px">Clique num dia para ver só ele.</div>' +
     '<div class="chart-bar-wrap">' +
     (function(){
       var maxDia = Math.max.apply(null, diasOrdenados.map(function(d){return diaVendas[d];}));
       return diasOrdenados.map(function(d,i){
         var pct = (diaVendas[d]/(maxDia||1)*100);
-        return '<div class="chart-bar-item">' +
+        return '<div class="chart-bar-item rel-dia-linha" style="cursor:pointer" title="Ver só este dia" onclick="relVerDia(\'' + d.split('/').reverse().join('-') + '\')">' +
           '<div class="chart-bar-label">' + d + '</div>' +
           '<div class="chart-bar-track"><div class="chart-bar-fill" style="width:'+pct+'%;background:#27ae60">R$ '+diaVendas[d].toFixed(0)+'</div></div>' +
           '<div class="chart-bar-val">R$ ' + diaVendas[d].toFixed(2).replace('.',',') + '</div>' +
