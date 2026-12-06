@@ -316,7 +316,8 @@ a{color:inherit}
   /* ---------- cardapio ---------- */
   function produtos(){
     var ocultas = cfg().catsOcultas || [];
-    return ((S.cardapio && S.cardapio.produtos) || []).filter(function(p){ return p && p.nome && p.id != null && ocultas.indexOf(p.cat) < 0; });
+    // fora da pagina: categorias que a loja escondeu no PDV e itens sem preco (brindes), que nao sao para pedir por aqui
+    return ((S.cardapio && S.cardapio.produtos) || []).filter(function(p){ return p && p.nome && p.id != null && Number(p.preco) > 0 && ocultas.indexOf(p.cat) < 0; });
   }
   function prodPorId(id){ var ps = produtos(); for (var i = 0; i < ps.length; i++) if (String(ps[i].id) === String(id)) return ps[i]; return null; }
   function adicionaisDe(p){
