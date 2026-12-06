@@ -4441,6 +4441,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
   function campo(rot, id, valor, extra, classe){ return '<div class="on-c' + (classe ? ' ' + classe : '') + '"><label for="' + id + '">' + rot + '</label><input id="' + id + '" value="' + esc(valor) + '" ' + (extra || '') + '></div>'; }
   function marca(id, rot, on, extra){ return '<label class="on-chk"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + ' ' + (extra || '') + '> ' + rot + '</label>'; }
   function linkTipo(t){ return linkPedido() + '?' + t; }
+  function linkCardapio(){ return linkPedido().replace(PEDIDO_PAGINA, 'cardapio.html'); }   // cardapio so para consulta (cardapio.html)
   // Saudacao do WhatsApp com as opcoes numeradas: cada opcao leva o link que ja abre o pedido naquele modo
   function textoSaudacao(){
     var c = cfgForm(), loja = c.loja || nomeLoja();
@@ -4514,7 +4515,9 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
       (duas ? '' : '<p style="margin-top:8px">' + (c.retirada.ativa ? 'A entrega' : 'A retirada') + ' está desligada nos dados da loja. Com as duas ligadas, este texto traz as opções 1 - Retirada e 2 - Entrega.</p>') +
       '<p style="margin-top:14px">Texto pronto para as <b>instruções do agente de IA</b> do WhatsApp Business (Ferramentas, Meta Business Agent). Com ele o agente manda o link certo quando o cliente responde 1 ou 2:</p>' +
       '<textarea class="on-copia" id="on-ia" rows="6" readonly onclick="this.select()">' + esc(textoIA()) + '</textarea>' +
-      '<button class="btn btn-blue btn-sm" style="margin-top:8px" onclick="onlineCopiar(\'on-ia\',this)">Copiar texto</button>';
+      '<button class="btn btn-blue btn-sm" style="margin-top:8px" onclick="onlineCopiar(\'on-ia\',this)">Copiar texto</button>' +
+      '<p style="margin-top:14px"><b>Cardápio virtual</b>, só para o cliente consultar produtos e preços, sem pedido. Serve para QR Code na mesa e no balcão e para as redes sociais:</p>' +
+      caixaLink('', 'on-link-cardapio', linkCardapio(), true);
   }
   // Desenha a aba. As partes de situacao se atualizam sozinhas; os campos da loja so sao redesenhados
   // se ninguem estiver digitando neles (para nao apagar o que foi digitado).
