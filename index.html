@@ -707,10 +707,15 @@ function cancelarPedido() { var m = state.mesas[state.mesaAtual]; if (!m) return
 }
 
 // ======= PRODUTOS =======
+// Ordem alfabetica das abas/categorias (ignora acento e maiuscula). Como a ordem e
+// calculada na hora de desenhar, toda categoria nova ja entra no lugar certo.
+function ordenarCats(cats) {
+  return cats.sort(function(a, b){ return String(a || '').localeCompare(String(b || ''), 'pt-BR', { sensitivity: 'base', numeric: true }); });
+}
 function getCats() {
-  var cats = ['Todos'];
+  var cats = [];
   state.produtos.forEach(function(p){ if (cats.indexOf(p.cat) < 0) cats.push(p.cat); });
-  return cats;
+  return ['Todos'].concat(ordenarCats(cats));
 }
 
 function renderFiltros() {
@@ -1889,7 +1894,7 @@ function fmtPreco(n) { return parseFloat(n).toFixed(2).replace('.', ','); }
 function getCatsAdmin() {
   var cats = [];
   state.produtos.forEach(function(p){ if (cats.indexOf(p.cat) < 0) cats.push(p.cat); });
-  return cats;
+  return ordenarCats(cats);
 }
 function catOptionsHtml(sel) {
   return getCatsAdmin().map(function(c){
