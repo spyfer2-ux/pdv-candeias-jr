@@ -481,7 +481,7 @@ body.modo-mesa #secao-tipo,body.modo-mesa #campo-tel,body.modo-mesa #secao-pgto,
     $('sub-topo').textContent = 'Escolha seus pastéis e mande direto para a cozinha. Você paga no caixa no final.';
     $('nota-dados').textContent = 'Seu nome aparece na comanda para a gente saber de quem é cada pedido.';
     $('lbl-recado').textContent = 'Recado para a cozinha (opcional)';
-    $('nota-enviar').textContent = 'Ao enviar, o pedido vai direto para a cozinha e entra na conta da sua mesa.';
+    $('nota-enviar').textContent = 'Ao enviar, o pedido vai direto para a cozinha. Você paga no caixa no final.';
   }
   function taxa(){ var c = cfg(); return (tipoAtual() === 'entrega' && c.entrega) ? cent(c.entrega.taxa) : 0; }
   function total(){ return cent(subtotal() + taxa()); }
@@ -724,7 +724,7 @@ body.modo-mesa #secao-tipo,body.modo-mesa #campo-tel,body.modo-mesa #secao-pgto,
     else px.hidden = true;
     var w = $('env-whats');
     if (ult.whats) { w.hidden = false; w.href = ult.whats; $('env-nota').textContent = 'Toque no botão verde e envie a mensagem que já vem pronta. É por ali que a pastelaria fala com você' + (ult.forma === 'pix' ? ' e recebe o comprovante do PIX.' : '.'); }
-    else { w.hidden = true; $('env-nota').textContent = MESA_MODO ? 'Quer mais alguma coisa? Toque em "Fazer outro pedido". A conta fica na sua mesa e você paga no caixa no final.' : ''; }
+    else { w.hidden = true; $('env-nota').textContent = MESA_MODO ? 'Quer mais alguma coisa? Toque em "Fazer outro pedido". Você paga tudo no caixa no final.' : ''; }
     andamento('novo');
     acompanhar();
   }

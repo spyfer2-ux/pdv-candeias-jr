@@ -1362,7 +1362,7 @@ function registrarVendaMesa(mesa) {
       pagamentos: venda.pagamentos,
       data: venda.data
     };
-    if (mesa && mesa.online) fbVenda.origem = 'whatsapp';   // pedido que chegou pela pagina de pedidos online
+    if (mesa && mesa.online) fbVenda.origem = mesa.online.tipo === 'mesa' ? 'mesa_celular' : 'whatsapp';   // pedido que chegou pela pagina de pedidos online
     window._pdvFirestore.addDoc(
       window._pdvFirestore.collection(window._pdvFirestore.db, 'pdv_vendas_candeiasjr'),
       fbVenda
@@ -3873,6 +3873,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     return (e.rua || '') + (e.numero ? ', ' + e.numero : '') + (e.bairro ? ' - ' + e.bairro : '') + (e.complemento ? ' (' + e.complemento + ')' : '');
   }
   function pagamentoTexto(o, devido){
+    if (!o.forma) return 'No caixa, no final';
     if (o.forma === 'pix') return 'PIX';
     if (o.forma === 'cartao') return 'Cartão de ' + (o.cartao === 'credito' ? 'crédito' : 'débito') + ' (maquininha)';
     if (o.trocoPara > 0) return 'Dinheiro - troco para ' + brl(o.trocoPara) + (devido != null && o.trocoPara - devido > 0.004 ? ' (levar ' + brl(o.trocoPara - devido) + ' de troco)' : '');
@@ -3918,7 +3919,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
   function registrarHist(conta, status, total){
     var o = conta.online, h = lerLS(CH_HIST, []), e = null;
     h.forEach(function(x){ if (x.id === o.id) e = x; });
-    if (!e) { e = { id: o.id, codigo: o.codigo, nome: o.nome, tel: o.tel, tipo: o.tipo, criadoEm: o.criadoEm, recebidoEm: o.recebidoEm }; h.push(e); }
+    if (!e) { e = { id: o.id, codigo: o.codigo, nome: o.nome, tel: o.tel, tipo: o.tipo, mesa: o.mesa || 0, criadoEm: o.criadoEm, recebidoEm: o.recebidoEm }; h.push(e); }
     e.status = status;
     e.total = cent(total != null ? total : (calcTotalMesa(conta) + valorItensPagosMesa(conta)));
     gravarLS(CH_HIST, h.slice(-150));
@@ -3970,9 +3971,9 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
       var n = c.itens.reduce(function(s, i){ return s + (i.taxa ? 0 : (Number(i.qty) || 1)); }, 0);
       return '<div class="mesa-card online' + (c.novo ? ' novo' : '') + '" onclick="abrirPedidoOnline(\'' + x.chave + '\')">' +
         (n > 0 ? '<div class="mesa-itens-badge">' + (Math.round(n * 100) / 100) + '</div>' : '') +
-        '<div class="mesa-icon">' + (o.tipo === 'entrega' ? '🛵' : '🛍️') + '</div>' +
-        '<div class="mesa-num">' + esc(o.nome) + '</div>' +
-        '<div class="mesa-status">WhatsApp #' + esc(o.codigo) + ' · ' + (o.tipo === 'entrega' ? 'Entrega' : 'Retirada') + '</div>' +
+        '<div class="mesa-icon">' + (ehMesa(o) ? '🍽️' : (o.tipo === 'entrega' ? '🛵' : '🛍️')) + '</div>' +
+        '<div class="mesa-num">' + (ehMesa(o) ? 'Mesa ' + o.mesa + ' · ' : '') + esc(o.nome) + '</div>' +
+        '<div class="mesa-status">' + (ehMesa(o) ? 'Pedido pelo celular #' + esc(o.codigo) : 'WhatsApp #' + esc(o.codigo) + ' · ' + (o.tipo === 'entrega' ? 'Entrega' : 'Retirada')) + '</div>' +
         '<div class="mesa-total">' + (pend > 0 ? 'Pendente: ' + brl(pend) : (ocup ? '✅ Paga' : 'Sem itens')) + '</div>' +
         '</div>';
     }).join('');
@@ -3989,12 +3990,12 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     var t = $('tela-pdv'); if (t) t.classList.remove('modo-consumo');
     var b = $('btn-deixar-aberto'); if (b) b.textContent = '📋 DEIXAR EM ABERTO (pagar depois)';
     var l = $('lbl-total'); if (l) l.textContent = 'TOTAL';
-    $('pdv-mesa-label').textContent = '📲 ' + o.nome + ' · #' + o.codigo;
-    $('cart-mesa-label').textContent = 'WhatsApp #' + o.codigo;
+    $('pdv-mesa-label').textContent = ehMesa(o) ? '🍽️ Mesa ' + o.mesa + ' · ' + o.nome + ' · #' + o.codigo : '📲 ' + o.nome + ' · #' + o.codigo;
+    $('cart-mesa-label').textContent = ehMesa(o) ? 'Mesa ' + o.mesa + ' (celular) #' + o.codigo : 'WhatsApp #' + o.codigo;
     mostrarTela('tela-pdv');
     var vr = $('val-recebido'); if (vr) vr.value = '';
     renderFiltros(); renderProds(); renderCart();
-    selPgto(o.forma === 'pix' ? 'pix' : (o.forma === 'cartao' ? (o.cartao === 'credito' ? 'credito' : 'debito') : 'dinheiro'));
+    selPgto(!o.forma ? 'dinheiro' : o.forma === 'pix' ? 'pix' : (o.forma === 'cartao' ? (o.cartao === 'credito' ? 'credito' : 'debito') : 'dinheiro'));
   };
   // caixa com os dados do cliente, acima dos itens do carrinho
   var _renderCartAnt = window.renderCart;
@@ -4014,9 +4015,9 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     var o = c.online, pend = calcPendenteMesa(c), tel = digitos(o.tel);
     box.style.display = '';
     box.innerHTML =
-      '<div class="oi-topo"><span>📲 #' + esc(o.codigo) + ' · ' + (o.tipo === 'entrega' ? '🛵 ENTREGA' : '🛍️ RETIRADA') + ' · ' + soHora(o.criadoEm) + '</span>' +
+      '<div class="oi-topo"><span>' + (ehMesa(o) ? '🍽️ #' + esc(o.codigo) + ' · MESA ' + o.mesa + ' (CELULAR)' : '📲 #' + esc(o.codigo) + ' · ' + (o.tipo === 'entrega' ? '🛵 ENTREGA' : '🛍️ RETIRADA')) + ' · ' + soHora(o.criadoEm) + '</span>' +
         '<button onclick="onlineReimprimir()" title="Imprime de novo a comanda do pedido, com os dados do cliente">🖨️ Reimprimir</button></div>' +
-      '<div><span class="oi-nome">' + esc(o.nome) + '</span> · ' + (tel ? '<a href="https://wa.me/' + (tel.length <= 11 ? '55' : '') + tel + '" target="_blank" rel="noopener" title="Abrir a conversa no WhatsApp">' + telFmt(tel) + ' 💬</a>' : 'sem telefone') + '</div>' +
+      '<div><span class="oi-nome">' + esc(o.nome) + '</span>' + (ehMesa(o) ? '' : ' · ') + (ehMesa(o) ? '' : tel ? '<a href="https://wa.me/' + (tel.length <= 11 ? '55' : '') + tel + '" target="_blank" rel="noopener" title="Abrir a conversa no WhatsApp">' + telFmt(tel) + ' 💬</a>' : 'sem telefone') + '</div>' +
       (o.tipo === 'entrega' ? '<div>📍 ' + esc(enderecoTexto(o.endereco)) + (o.endereco && o.endereco.referencia ? ' · Ref.: ' + esc(o.endereco.referencia) : '') + '</div>' : '') +
       '<div>💳 ' + esc(pagamentoTexto(o, pend)) + '</div>' +
       (o.obs ? '<div>📝 ' + esc(o.obs) + '</div>' : '') +
@@ -4029,10 +4030,10 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     var chave = chaveDe(c), o = c.online;
     if ((c.pagos || []).length) {
       if (!c.itens.length) { alert('Este pedido já tem pagamento registrado. Finalize a venda para encerrar.'); return; }
-      if (!confirm('O pedido WhatsApp #' + o.codigo + ' já tem pagamento registrado.\n\nApagar só os itens que ainda NÃO foram pagos?')) return;
+      if (!confirm('O pedido ' + origemTxt(o) + ' #' + o.codigo + ' já tem pagamento registrado.\n\nApagar só os itens que ainda NÃO foram pagos?')) return;
       c.itens = []; salvarMesas(); renderCart(); irMesas(); return;
     }
-    if (!confirm('CANCELAR o pedido WhatsApp #' + o.codigo + ' de ' + o.nome + '?\n\nEle sai do PDV e o cliente vê na página que o pedido foi cancelado. Esta ação não pode ser desfeita.')) return;
+    if (!confirm('CANCELAR o pedido ' + origemTxt(o) + ' #' + o.codigo + ' de ' + o.nome + '?\n\nEle sai do PDV e o cliente vê na página que o pedido foi cancelado. Esta ação não pode ser desfeita.')) return;
     c.itens = [];
     fecharConta(chave, 'cancelado', 0);
     irMesas();
@@ -4043,7 +4044,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     try {
       if (mesa && mesa.online && v) {
         var o = mesa.online;
-        v.origem = 'whatsapp'; v.rotulo = 'WhatsApp #' + o.codigo; v.pedidoOnline = { id: o.id, codigo: o.codigo }; v.tipoPedido = o.tipo;
+        v.origem = ehMesa(o) ? 'mesa_celular' : 'whatsapp'; v.rotulo = origemTxt(o) + ' #' + o.codigo; v.pedidoOnline = { id: o.id, codigo: o.codigo }; v.tipoPedido = o.tipo;
         v.clienteNome = o.nome; v.clienteTel = telFmt(o.tel); v.clienteEndereco = o.tipo === 'entrega' ? enderecoTexto(o.endereco) : '';
         localStorage.setItem('opg_vendas_cj', JSON.stringify(state.vendas));
         fecharConta(chaveDe(mesa), 'finalizado', v.totalGeral);
@@ -4055,6 +4056,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
   window.onlineInfoComanda = function(mesa){
     if (!mesa || !mesa.online) return '';
     var o = mesa.online;
+    if (ehMesa(o)) return '<div class="rc-big">MESA ' + o.mesa + ' · ' + esc(o.nome) + '</div><div>PEDIDO PELO CELULAR</div>';
     return '<div class="rc-big">' + esc(o.nome) + '</div><div>Tel: ' + telFmt(o.tel) + '</div>' +
       '<div>' + (o.tipo === 'entrega' ? 'ENTREGA: ' + esc(enderecoTexto(o.endereco)) : 'RETIRADA NO BALCÃO') + '</div>';
   };
@@ -4098,7 +4100,8 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
       itens.push(item);
       pedido.push({ nome: item.nome, qty: qty, obs: obs, adicionais: item.adicionais.map(function(a){ return { nome: a.nome }; }) });
     });
-    var tipo = d.tipo === 'entrega' ? 'entrega' : 'retirada';
+    var mesaN = numMesaDoPedido(d);
+    var tipo = mesaN ? 'mesa' : (d.tipo === 'entrega' ? 'entrega' : 'retirada');
     var c = cfg(), taxa = 0, subtotal = itens.reduce(function(s, i){ return s + i.preco * i.qty; }, 0);
     if (tipo === 'entrega') {
       taxa = (c && c.entrega) ? cent(c.entrega.taxa) : cent(d.taxaEntrega);
@@ -4110,15 +4113,15 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     if (Math.abs(total - cent(d.total)) > 0.009) avisos.push('Total no PDV: ' + brl(total) + '. O cliente viu ' + brl(d.total) + ' (algum preço mudou?)');
     var cli = (d.cliente && typeof d.cliente === 'object') ? d.cliente : {}, e = (d.endereco && typeof d.endereco === 'object') ? d.endereco : {};
     var pg = (d.pagamento && typeof d.pagamento === 'object') ? d.pagamento : {};
-    var forma = ['pix', 'dinheiro', 'cartao'].indexOf(pg.forma) >= 0 ? pg.forma : 'dinheiro';
+    var forma = ['pix', 'dinheiro', 'cartao'].indexOf(pg.forma) >= 0 ? pg.forma : (mesaN ? '' : 'dinheiro');
     var troco = cent(pg.trocoPara); if (forma !== 'dinheiro' || troco < 0 || troco > 9999) troco = 0;
     var codigo = (digitos(d.codigo) + '0000').slice(0, 4);
     return {
-      num: MESA_CLIENTES, itens: itens, pagos: [], rotulo: 'WHATSAPP #' + codigo, novo: true,
+      num: MESA_CLIENTES, itens: itens, pagos: [], rotulo: mesaN ? 'MESA ' + mesaN + ' (CELULAR) #' + codigo : 'WHATSAPP #' + codigo, novo: true,
       ultimaCozinha: { data: new Date().toISOString(), itens: pedido, adicional: false },
       online: {
         id: id, codigo: codigo, criadoEm: ms(d.criadoEm) || Date.now(), recebidoEm: Date.now(),
-        nome: limpo(cli.nome, 60) || 'Cliente', tel: digitos(cli.tel).slice(0, 13), tipo: tipo,
+        nome: limpo(cli.nome, 60) || 'Cliente', tel: mesaN ? '' : digitos(cli.tel).slice(0, 13), tipo: tipo, mesa: mesaN,
         endereco: tipo === 'entrega' ? { cep: digitos(e.cep).slice(0, 8), rua: limpo(e.rua, 80), numero: limpo(e.numero, 10), bairro: limpo(e.bairro, 50), complemento: limpo(e.complemento, 50), referencia: limpo(e.referencia, 80) } : null,
         forma: forma, cartao: pg.cartao === 'credito' ? 'credito' : 'debito', trocoPara: troco,
         obs: limpo(d.obs, 200), totalCliente: cent(d.total), taxa: taxa, subtotal: cent(subtotal), total: total, avisos: avisos.slice(0, 8), pedido: pedido
@@ -4137,11 +4140,11 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     var end = o.endereco || {};
     return '<div class="recibo-print cozinha">' +
       '<div class="rc-center">' + esc(nomeLoja()) + ' - COZINHA' + (modo === 'reimpressao' ? ' (REIMPRESSÃO)' : '') + (modo === 'teste' ? ' (TESTE)' : '') + '</div>' +
-      '<div class="rc-center rc-big">PEDIDO WHATSAPP #' + esc(o.codigo) + '</div>' +
-      '<div class="rc-lin"><span class="rc-big">' + (o.tipo === 'entrega' ? 'ENTREGA' : 'RETIRADA') + '</span><span>' + horaCurta(o.criadoEm) + '</span></div>' +
+      '<div class="rc-center rc-big">' + (ehMesa(o) ? 'PEDIDO PELO CELULAR #' : 'PEDIDO WHATSAPP #') + esc(o.codigo) + '</div>' +
+      '<div class="rc-lin"><span class="rc-big">' + (ehMesa(o) ? 'MESA ' + o.mesa : (o.tipo === 'entrega' ? 'ENTREGA' : 'RETIRADA')) + '</span><span>' + horaCurta(o.criadoEm) + '</span></div>' +
       '<hr>' +
       '<div class="rc-big">' + esc(o.nome) + '</div>' +
-      '<div>Tel: ' + telFmt(o.tel) + '</div>' +
+      (ehMesa(o) ? '' : '<div>Tel: ' + telFmt(o.tel) + '</div>') +
       (o.tipo === 'entrega' ? '<div>' + esc(enderecoTexto(end)) + '</div>' + (end.referencia ? '<div>Ref.: ' + esc(end.referencia) + '</div>' : '') : '') +
       '<hr>' +
       grp.map(function(g){
@@ -4256,7 +4259,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
       '<button class="btn btn-gray btn-sm" onclick="onlineRecusar(\'' + id + '\')">Recusar</button></div></div>';
   }
   function htmlPedidosDoDia(){
-    var hoje = new Date().toDateString(), rot = { aberto: 'em aberto', finalizado: 'finalizado', cancelado: 'cancelado', mesa: 'lançado na mesa' };
+    var hoje = new Date().toDateString(), rot = { aberto: 'em aberto', finalizado: 'finalizado', cancelado: 'cancelado' };
     var l = lerLS(CH_HIST, []).filter(function(x){ return new Date(x.recebidoEm || x.criadoEm).toDateString() === hoje; }).reverse();
     if (!l.length) return '<p style="color:#888;font-size:.85em">Nenhum pedido online hoje.</p>';
     var tot = l.reduce(function(s, x){ return s + (x.status === 'finalizado' ? Number(x.total) || 0 : 0); }, 0);
@@ -4405,14 +4408,13 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     O.fb.reivindicar(id, { recebidoPor: dev().id }).then(function(ok){
       delete O.aceitando[id]; delete O.aguardando[id]; O.feitos[id] = 1;
       if (!ok) { atualizarTudo(); return; }   // outro computador ja recebeu este pedido
-      if (numMesaDoPedido(d)) { lancarNaMesa(id, d); return; }
       var c = montarConta(id, d), chave = 'w_' + id, m = contas();
       state.mesas[chave] = c; m[chave] = 1;
       salvarContas();
       registrarHist(c, 'aberto');
       imprimirPedido(c, 'novo');
       tocar();
-      toast('📲 Novo pedido pelo WhatsApp: #' + c.online.codigo + ' · ' + c.online.nome, function(){ if (!document.querySelector('.modal.show')) irMesas(); });
+      toast(ehMesa(c.online) ? '🍽️ Mesa ' + c.online.mesa + ' pediu pelo celular: #' + c.online.codigo + ' · ' + c.online.nome : '📲 Novo pedido pelo WhatsApp: #' + c.online.codigo + ' · ' + c.online.nome, function(){ if (!document.querySelector('.modal.show')) irMesas(); });
       if (telaAtiva('tela-mesas')) renderMesas();
       atualizarTudo();
     }, function(e){
@@ -4424,38 +4426,16 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     });
   }
   /* ---------- pedido feito pelo cliente sentado na mesa (cardapio virtual: pedido.html?mesa) ----------
-     Os itens entram na conta da propria Mesa N (como se o garcom tivesse lancado), ja marcados como enviados
-     para a cozinha, e a comanda sai na hora com "PEDIDO PELO CELULAR". A conta e paga no caixa como qualquer mesa. */
+     Funciona igual ao pedido do WhatsApp: vira um cartao proprio na tela de mesas ("Mesa N" + nome do cliente)
+     e a comanda sai na cozinha. Sem telefone e sem pagamento escolhido: o cliente paga no caixa. */
   function numMesaDoPedido(d){
     if (!d || d.tipo !== 'mesa') return 0;
     var n = parseInt(String((d.endereco && d.endereco.numero) || ''), 10);
     return (n >= 1 && n <= NUM_MESAS) ? n : 0;
   }
-  function lancarNaMesa(id, d){
-    var n = numMesaDoPedido(d), mesa = state.mesas[n - 1];
-    var base = montarConta(id, d), o = base.online;
-    if (!mesa.itens) mesa.itens = [];
-    if (!mesa.pagos) mesa.pagos = [];
-    var jaFoi = mesa.itens.some(function(i){ return (Number(i.env) || 0) > 0; }) || mesa.pagos.length > 0;
-    base.itens.forEach(function(i){ if (!i.taxa) { i.celular = o.nome; mesa.itens.push(i); } });
-    mesa.ultimaCozinha = { data: new Date().toISOString(), itens: o.pedido, adicional: jaFoi };
-    salvarMesas();
-    var cab = '<div class="rc-center rc-big">PEDIDO PELO CELULAR</div><div class="rc-big">Cliente: ' + esc(o.nome) + '</div>' +
-      (o.obs ? '<div>RECADO: ' + esc(o.obs) + '</div>' : '') +
-      (o.avisos || []).map(function(a){ return '<div>** ' + esc(a) + ' **</div>'; }).join('');
-    var html = gerarComandaCozinhaHTML(mesa, o.pedido, jaFoi).replace('<hr>', cab + '<hr>');
-    filaPrint.push(html); proximaImpressao();
-    var h = lerLS(CH_HIST, []);
-    h.push({ id: id, codigo: o.codigo, nome: o.nome, tel: '', tipo: 'mesa', mesa: n, criadoEm: o.criadoEm, recebidoEm: Date.now(), status: 'mesa', total: o.subtotal });
-    gravarLS(CH_HIST, h.slice(-150));
-    avisarNuvem(id, 'finalizado');   // o cliente ve "ja esta na cozinha" e os dados dele saem da nuvem
-    tocar();
-    toast('🍽️ Mesa ' + n + ' pediu pelo celular: ' + o.nome + ' (' + brl(o.subtotal) + ')', function(){ if (!document.querySelector('.modal.show')) irMesas(); });
-    if (telaAtiva('tela-mesas')) renderMesas();
-    if (telaAtiva('tela-pdv') && state.mesaAtual === n - 1) renderCart();
-    atualizarTudo();
-  }
   function textoTipo(x){ return x.tipo === 'mesa' ? 'Mesa ' + (x.mesa || numMesaDoPedido(x) || '?') + ' (celular)' : (x.tipo === 'entrega' ? 'Entrega' : 'Retirada'); }
+  function ehMesa(o){ return !!(o && o.tipo === 'mesa'); }
+  function origemTxt(o){ return ehMesa(o) ? 'Mesa ' + o.mesa + ' (celular)' : 'WhatsApp'; }
 
   window.onlineAceitar = function(id){ if (ID_OK.test(String(id))) aceitar(id); };
   window.onlineRecusar = function(id){
