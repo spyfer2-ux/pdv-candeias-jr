@@ -170,6 +170,15 @@ a{color:inherit}
 .pix b{display:block;font-size:1.15rem;word-break:break-all}
 .pix button{margin-top:8px;padding:8px 16px;border-radius:10px;background:var(--marrom);color:var(--branco);font-weight:800}
 .resumo{margin-top:16px;white-space:pre-wrap;font-size:.98rem;font-weight:600;background:var(--branco);border:2px solid var(--linha);border-radius:14px;padding:14px}
+/* pedido da mesa (pedido.html?mesa) */
+.mesas-grade{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.mesas-grade button{aspect-ratio:1;border-radius:16px;background:var(--branco);border:3px solid var(--linha);font-weight:800;font-size:1.9rem;color:var(--marrom)}
+.mesas-grade button small{display:block;font-size:.8rem;font-weight:700;color:var(--marrom-suave)}
+.mesas-grade button.marcada{background:var(--vermelho);border-color:var(--vermelho-escuro);color:var(--branco)}
+.mesas-grade button.marcada small{color:var(--branco)}
+.mesa-atual{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:var(--amarelo-claro);border:2px solid var(--marrom);font-weight:800;font-size:1.15rem}
+.mesa-atual button{padding:7px 14px;border-radius:10px;background:var(--marrom);color:var(--branco);font-weight:800;font-size:.95rem}
+body.modo-mesa #secao-tipo,body.modo-mesa #campo-tel,body.modo-mesa #secao-pgto,body.modo-mesa #env-whats{display:none!important}
 @media (min-width:700px){body{font-size:18px}.letreiro h1{font-size:2.4rem}}
 </style>
 </head>
@@ -179,7 +188,7 @@ a{color:inherit}
   <div class="conteudo">
     <img class="logo" src="https://spyfer2-ux.github.io/pdv-pastelaria/logo.png" alt="" width="68" height="68" onerror="this.remove()">
     <h1 id="nome-loja">Candeias Jr</h1>
-    <p class="sub">Pastel frito na hora. Monte o pedido aqui e confirme pelo WhatsApp.</p>
+    <p class="sub" id="sub-topo">Pastel frito na hora. Monte o pedido aqui e confirme pelo WhatsApp.</p>
     <div class="situacao" id="situacao"><span class="selo">Carregando o cardápio…</span></div>
   </div>
 </header>
@@ -221,6 +230,15 @@ a{color:inherit}
   </section>
 </div>
 
+<!-- escolha da mesa (so no pedido da mesa: pedido.html?mesa) -->
+<div class="fundo" id="fundo-mesa" role="dialog" aria-modal="true" aria-labelledby="mesa-titulo">
+  <section class="folha">
+    <div class="folha-topo"><h2 id="mesa-titulo">Em qual mesa você está?</h2><button type="button" class="fechar" id="mesa-fechar" aria-label="Fechar">✕</button></div>
+    <p class="nota">O número está na plaquinha da mesa. Seu pedido vai direto para a cozinha e você paga no caixa no final.</p>
+    <div class="mesas-grade" id="mesas-grade"></div>
+  </section>
+</div>
+
 <!-- folha do pedido -->
 <div class="fundo" id="fundo-pedido" role="dialog" aria-modal="true" aria-labelledby="pedido-titulo">
   <section class="folha">
@@ -228,7 +246,11 @@ a{color:inherit}
     <div id="pedido-itens"></div>
     <button type="button" class="acao claro" data-fechar style="margin-top:12px">Adicionar mais itens</button>
 
-    <div class="secao">
+    <div class="secao" id="secao-mesa" hidden>
+      <div class="mesa-atual"><span id="mesa-atual-txt">Mesa</span><button type="button" id="btn-trocar-mesa">Trocar</button></div>
+    </div>
+
+    <div class="secao" id="secao-tipo">
       <h3>Como você quer receber?</h3>
       <label class="opcao" id="op-retirada"><input type="radio" name="tipo" value="retirada"><span>Retirar na pastelaria<small id="txt-retirada"></small></span></label>
       <label class="opcao" id="op-entrega"><input type="radio" name="tipo" value="entrega"><span>Entrega<small id="txt-entrega"></small></span><span class="direita" id="taxa-entrega"></span></label>
@@ -249,11 +271,11 @@ a{color:inherit}
     <div class="secao">
       <h3>Seus dados</h3>
       <label class="campo"><span>Nome</span><input id="cli-nome" autocomplete="name" maxlength="60"></label>
-      <label class="campo"><span>WhatsApp com DDD</span><input id="cli-tel" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="16" placeholder="(11) 90000-0000"></label>
-      <p class="nota">Usamos seus dados só para preparar e entregar este pedido.</p>
+      <label class="campo" id="campo-tel"><span>WhatsApp com DDD</span><input id="cli-tel" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="16" placeholder="(11) 90000-0000"></label>
+      <p class="nota" id="nota-dados">Usamos seus dados só para preparar e entregar este pedido.</p>
     </div>
 
-    <div class="secao">
+    <div class="secao" id="secao-pgto">
       <h3>Pagamento</h3>
       <label class="opcao" id="op-pix"><input type="radio" name="pgto" value="pix"><span>PIX<small>A chave aparece assim que você enviar o pedido</small></span></label>
       <label class="opcao" id="op-dinheiro"><input type="radio" name="pgto" value="dinheiro"><span>Dinheiro<small class="txt-na-hora">Pague na entrega ou na retirada</small></span></label>
@@ -263,13 +285,13 @@ a{color:inherit}
     </div>
 
     <div class="secao">
-      <label class="campo"><span>Recado para a pastelaria (opcional)</span><textarea id="ped-obs" maxlength="200"></textarea></label>
+      <label class="campo"><span id="lbl-recado">Recado para a pastelaria (opcional)</span><textarea id="ped-obs" maxlength="200"></textarea></label>
     </div>
 
     <div class="secao conta" id="conta"></div>
     <div class="erro" id="pedido-erro" hidden role="alert"></div>
     <button type="button" class="acao" id="btn-enviar"><span>Enviar pedido</span><span id="enviar-total"></span></button>
-    <p class="nota">Ao enviar, o pedido vai direto para a cozinha. Depois é só confirmar pelo WhatsApp.</p>
+    <p class="nota" id="nota-enviar">Ao enviar, o pedido vai direto para a cozinha. Depois é só confirmar pelo WhatsApp.</p>
   </section>
 </div>
 
@@ -292,7 +314,11 @@ a{color:inherit}
   var D = window.Desenhos || null;   // desenhos das categorias (desenhos.js); sem eles a pagina funciona igual, so que sem as figuras
   var S = { cardapio: null, config: null, status: null, offset: 0, carrinho: [], busca: '', item: null, enviando: false,
             tentativa: null, enviadoVisivel: false, ultimo: null, ultimoStatus: '', erroCarga: '' };
-  var LS = { carrinho: 'cj_pedido_carrinho', dados: 'cj_pedido_dados', ultimo: 'cj_pedido_ultimo' };
+  // Pedido da mesa: pedido.html?mesa (o cliente escolhe a mesa) ou pedido.html?mesa=3 (ja vem escolhida)
+  var MESA_MODO = /[?&#]mesa(?![a-z])/i.test((location.search || '') + (location.hash || ''));
+  var NUM_MESAS = 8;
+  var LS = MESA_MODO ? { carrinho: 'cj_mesa_carrinho', dados: 'cj_mesa_dados', ultimo: 'cj_mesa_ultimo', mesa: 'cj_mesa_numero' }
+                     : { carrinho: 'cj_pedido_carrinho', dados: 'cj_pedido_dados', ultimo: 'cj_pedido_ultimo' };
   var JANELA_ABERTO = 210000;   // a loja conta como aberta se o PDV deu sinal nos ultimos 3,5 minutos
   var MAX_LINHAS = 40, MAX_QTD = 50;
   // Opcao que o cliente tocou na mensagem do WhatsApp: pedido.html?retirada ou pedido.html?entrega
@@ -330,7 +356,8 @@ a{color:inherit}
     var ab = lojaAberta(), c = cfg(), partes = [];
     partes.push('<span class="selo ' + (ab ? 'aberto' : 'fechado') + '">' + (ab ? 'Aberto agora' : 'Fechado agora') + '</span>');
     var m = modoDoLink();
-    if (m === 'retirada') partes.push('<span class="selo modo">Retirada</span><span>Pronto em cerca de ' + esc(c.retirada.tempo || 20) + ' min</span>' + (c.endereco ? '<span>' + esc(c.endereco) + '</span>' : ''));
+    if (MESA_MODO) partes.push('<span class="selo modo">' + (S.mesa ? 'Mesa ' + S.mesa : 'Pedido na mesa') + '</span><span>Você paga no caixa no final</span>');
+    else if (m === 'retirada') partes.push('<span class="selo modo">Retirada</span><span>Pronto em cerca de ' + esc(c.retirada.tempo || 20) + ' min</span>' + (c.endereco ? '<span>' + esc(c.endereco) + '</span>' : ''));
     else if (m === 'entrega') partes.push('<span class="selo modo">Entrega</span><span>Chega em cerca de ' + esc(c.entrega.tempo || 45) + ' min, ' + (Number(c.entrega.taxa) > 0 ? 'taxa de ' + brl(c.entrega.taxa) : 'entrega grátis') + '</span>' +
       (Number(c.entrega.minimo) > 0 ? '<span>Pedido mínimo de ' + brl(c.entrega.minimo) + '</span>' : ''));
     else {
@@ -340,8 +367,8 @@ a{color:inherit}
     el.innerHTML = partes.join('');
     var av = $('aviso-topo'), html = '';
     if (!ab) html += '<div class="aviso">' + esc(motivoFechado()) + (S.config ? ' Você pode ver o cardápio e deixar o pedido montado.' : '') +
-      (numeroWhats() ? ' <a href="https://wa.me/' + numeroWhats() + '" target="_blank" rel="noopener">Chamar no WhatsApp</a>' : '') + '</div>';
-    if (S.config && TIPO_LINK && !ativa(TIPO_LINK)) html += '<div class="aviso neutro">' + (TIPO_LINK === 'entrega'
+      (numeroWhats() && !MESA_MODO ? ' <a href="https://wa.me/' + numeroWhats() + '" target="_blank" rel="noopener">Chamar no WhatsApp</a>' : '') + '</div>';
+    if (S.config && !MESA_MODO && TIPO_LINK && !ativa(TIPO_LINK)) html += '<div class="aviso neutro">' + (TIPO_LINK === 'entrega'
       ? 'No momento não estamos fazendo entrega por aqui.' + (ativa('retirada') ? ' Você pode pedir para retirar na pastelaria.' : '')
       : 'No momento não temos retirada por aqui.' + (ativa('entrega') ? ' Você pode pedir por entrega.' : '')) + '</div>';
     if (c.aviso) html += '<div class="aviso neutro">' + esc(c.aviso) + '</div>';
@@ -423,8 +450,39 @@ a{color:inherit}
   /* ---------- carrinho ---------- */
   function subtotal(){ return cent(S.carrinho.reduce(function(s, i){ return s + i.preco * i.qty; }, 0)); }
   function marcado(nome){ var r = document.querySelector('input[name=' + nome + ']:checked'); return r ? r.value : ''; }
-  function tipoAtual(){ return marcado('tipo'); }
-  function pgtoAtual(){ return marcado('pgto'); }
+  function tipoAtual(){ return MESA_MODO ? 'mesa' : marcado('tipo'); }
+  function pgtoAtual(){ return MESA_MODO ? '' : marcado('pgto'); }
+  /* ---------- mesa ---------- */
+  function mesaValida(n){ n = parseInt(n, 10); return (n >= 1 && n <= NUM_MESAS) ? n : 0; }
+  function lerMesa(){
+    var m = /[?&#]mesa=(\d{1,2})/i.exec((location.search || '') + (location.hash || ''));
+    if (m && mesaValida(m[1])) return mesaValida(m[1]);
+    try { var v = sessionStorage.getItem(LS.mesa); if (mesaValida(v)) return mesaValida(v); } catch(e){}
+    return 0;
+  }
+  function escolherMesa(n){
+    S.mesa = mesaValida(n); try { sessionStorage.setItem(LS.mesa, String(S.mesa)); } catch(e){}
+    $('fundo-mesa').classList.remove('on'); document.body.style.overflow = '';
+    aplicarModoMesa(); renderSituacao();
+    if (S.voltarAoPedido) { S.voltarAoPedido = false; abrirFolha('fundo-pedido'); }
+  }
+  function abrirEscolhaMesa(){
+    var g = '';
+    for (var i = 1; i <= NUM_MESAS; i++) g += '<button type="button" data-mesa="' + i + '"' + (S.mesa === i ? ' class="marcada"' : '') + '><small>Mesa</small>' + i + '</button>';
+    $('mesas-grade').innerHTML = g;
+    $('mesa-fechar').hidden = !S.mesa;
+    abrirFolha('fundo-mesa');
+  }
+  function aplicarModoMesa(){
+    if (!MESA_MODO) return;
+    document.body.classList.add('modo-mesa');
+    $('secao-mesa').hidden = false;
+    $('mesa-atual-txt').textContent = S.mesa ? '🍽️ Você está na Mesa ' + S.mesa : 'Escolha sua mesa';
+    $('sub-topo').textContent = 'Escolha seus pastéis e mande direto para a cozinha. Você paga no caixa no final.';
+    $('nota-dados').textContent = 'Seu nome aparece na comanda para a gente saber de quem é cada pedido.';
+    $('lbl-recado').textContent = 'Recado para a cozinha (opcional)';
+    $('nota-enviar').textContent = 'Ao enviar, o pedido vai direto para a cozinha e entra na conta da sua mesa.';
+  }
   function taxa(){ var c = cfg(); return (tipoAtual() === 'entrega' && c.entrega) ? cent(c.entrega.taxa) : 0; }
   function total(){ return cent(subtotal() + taxa()); }
   function salvarCarrinho(){ gravarLS(LS.carrinho, S.carrinho); }
@@ -548,6 +606,12 @@ a{color:inherit}
     var c = cfg(), t = tipoAtual(), p = pgtoAtual();
     if (!S.carrinho.length) return 'Seu pedido está vazio.';
     if (!lojaAberta()) return motivoFechado();
+    if (MESA_MODO) {
+      if (!S.mesa) return 'Escolha o número da sua mesa.';
+      if (limpo($('cli-nome').value, 60).length < 2) return 'Preencha seu nome.';
+      if (total() >= 5000) return 'Para pedidos deste tamanho, chame um atendente.';
+      return '';
+    }
     if (!t) return 'Escolha se você vai retirar ou receber em casa.';
     if (t === 'entrega') {
       if (Number(c.entrega.minimo) > 0 && subtotal() < Number(c.entrega.minimo)) return 'Para entrega, o pedido mínimo é de ' + brl(c.entrega.minimo) + ' em itens. Faltam ' + brl(c.entrega.minimo - subtotal()) + '.';
@@ -565,6 +629,16 @@ a{color:inherit}
   }
   // O pedido vai com todos os campos de tamanho limitado (as Regras do Firestore conferem cada um)
   function montarPedido(){
+    if (MESA_MODO) return {
+      v: 1, codigo: '', status: 'novo',
+      cliente: { nome: limpo($('cli-nome').value, 60), tel: '' },
+      tipo: 'mesa',
+      endereco: { cep: '', rua: '', numero: String(S.mesa), bairro: '', complemento: '', referencia: '' },
+      itens: JSON.stringify(S.carrinho.map(function(i){ return { i: i.id, n: i.nome, p: cent(i.preco), q: i.qty, o: i.obs || '', a: (i.adicionais || []).map(function(a){ return { n: a.nome, p: cent(a.preco) }; }) }; })),
+      subtotal: subtotal(), taxaEntrega: 0, total: total(),
+      pagamento: { forma: '', trocoPara: 0, cartao: '' },
+      obs: limpo($('ped-obs').value, 200)
+    };
     var t = tipoAtual(), p = pgtoAtual(), ent = t === 'entrega', troco = (p === 'dinheiro' && $('pg-troco').value.trim()) ? lerValor($('pg-troco').value) : 0;
     return {
       v: 1, codigo: '', status: 'novo',
@@ -579,6 +653,7 @@ a{color:inherit}
     };
   }
   function textoPagamento(pg){
+    if (!pg.forma) return 'No caixa, no final';
     if (pg.forma === 'pix') return 'PIX';
     if (pg.forma === 'dinheiro') return 'Dinheiro' + (pg.trocoPara > 0 ? ' (troco para ' + brl(pg.trocoPara) + ')' : ' (sem troco)');
     return 'Cartão de ' + (pg.cartao === 'credito' ? 'crédito' : 'débito') + ' na maquininha';
@@ -587,8 +662,11 @@ a{color:inherit}
   function resumoTexto(ped, itens){
     var L = ['*Pedido #' + ped.codigo + '* - ' + (cfg().loja || 'Candeias Jr'), ''];
     L.push('Nome: ' + ped.cliente.nome);
-    L.push('WhatsApp: ' + telFmt(ped.cliente.tel));
-    L.push(ped.tipo === 'entrega' ? 'Entrega: ' + textoEndereco(ped.endereco) : 'Retirada na pastelaria');
+    if (ped.tipo === 'mesa') L.push('Mesa ' + ped.endereco.numero);
+    else {
+      L.push('WhatsApp: ' + telFmt(ped.cliente.tel));
+      L.push(ped.tipo === 'entrega' ? 'Entrega: ' + textoEndereco(ped.endereco) : 'Retirada na pastelaria');
+    }
     L.push('');
     itens.forEach(function(i){
       L.push(i.qty + 'x ' + i.nome + ' - ' + brl(i.preco * i.qty));
@@ -617,7 +695,7 @@ a{color:inherit}
     S.enviando = true; atualizarEnviar(); guardarDados();
     window.LojaDB.enviarPedido(id, ped).then(function(){
       S.enviando = false; mostrarErro('');
-      var texto = resumoTexto(ped, itens), nW = numeroWhats();
+      var texto = resumoTexto(ped, itens), nW = MESA_MODO ? '' : numeroWhats();
       var ult = { id: id, quando: Date.now(), codigo: ped.codigo, total: ped.total, forma: ped.pagamento.forma, texto: texto,
                   whats: nW ? 'https://wa.me/' + nW + '?text=' + encodeURIComponent(texto + (ped.pagamento.forma === 'pix' ? '\n\nVou enviar o comprovante do PIX por aqui.' : '')) : '',
                   pix: (ped.pagamento.forma === 'pix' && cfg().pix && cfg().pix.chave) ? { chave: String(cfg().pix.chave), nome: String(cfg().pix.nome || '') } : null };
@@ -626,7 +704,7 @@ a{color:inherit}
       fecharFolhas(); mostrarEnviado(ult);
     }).catch(function(e){
       S.enviando = false; atualizarEnviar();
-      if (e && e.code === 'permission-denied') { mostrarErro('A pastelaria não está recebendo pedidos por aqui agora. Fale com a gente pelo WhatsApp.'); if (window.LojaDB.atualizar) window.LojaDB.atualizar(); }
+      if (e && e.code === 'permission-denied') { mostrarErro(MESA_MODO ? 'A cozinha não está recebendo pedidos pelo celular agora. Chame um atendente.' : 'A pastelaria não está recebendo pedidos por aqui agora. Fale com a gente pelo WhatsApp.'); if (window.LojaDB.atualizar) window.LojaDB.atualizar(); }
       else mostrarErro('Não consegui enviar o pedido. Confira sua internet e toque em "Enviar pedido" de novo.');
     });
   }
@@ -646,17 +724,17 @@ a{color:inherit}
     else px.hidden = true;
     var w = $('env-whats');
     if (ult.whats) { w.hidden = false; w.href = ult.whats; $('env-nota').textContent = 'Toque no botão verde e envie a mensagem que já vem pronta. É por ali que a pastelaria fala com você' + (ult.forma === 'pix' ? ' e recebe o comprovante do PIX.' : '.'); }
-    else { w.hidden = true; $('env-nota').textContent = ''; }
+    else { w.hidden = true; $('env-nota').textContent = MESA_MODO ? 'Quer mais alguma coisa? Toque em "Fazer outro pedido". A conta fica na sua mesa e você paga no caixa no final.' : ''; }
     andamento('novo');
     acompanhar();
   }
   function andamento(st){
     S.ultimoStatus = st;
     var el = $('env-andamento'), cls = '', txt, quando = (S.ultimo && S.ultimo.quando) || Date.now();
-    if (st === 'recebido' || st === 'finalizado') { cls = 'ok'; txt = 'A pastelaria recebeu seu pedido. Ele já está na cozinha.'; }
-    else if (st === 'cancelado') { cls = 'ruim'; txt = 'A pastelaria cancelou este pedido. Fale com a gente pelo WhatsApp.'; }
-    else if (st === 'expirado') { cls = 'ruim'; txt = 'A pastelaria não conseguiu receber este pedido. Fale com a gente pelo WhatsApp.'; }
-    else if (Date.now() - quando > 90000) { cls = 'ruim'; txt = 'A pastelaria ainda não confirmou o pedido. Confirme pelo WhatsApp para garantir.'; }
+    if (st === 'recebido' || st === 'finalizado') { cls = 'ok'; txt = MESA_MODO ? 'Recebido! Seu pedido já está na cozinha e vai até a sua mesa.' : 'A pastelaria recebeu seu pedido. Ele já está na cozinha.'; }
+    else if (st === 'cancelado') { cls = 'ruim'; txt = MESA_MODO ? 'Este pedido foi cancelado. Chame um atendente.' : 'A pastelaria cancelou este pedido. Fale com a gente pelo WhatsApp.'; }
+    else if (st === 'expirado') { cls = 'ruim'; txt = MESA_MODO ? 'A cozinha não conseguiu receber este pedido. Chame um atendente.' : 'A pastelaria não conseguiu receber este pedido. Fale com a gente pelo WhatsApp.'; }
+    else if (Date.now() - quando > 90000) { cls = 'ruim'; txt = MESA_MODO ? 'A cozinha ainda não confirmou o pedido. Chame um atendente para garantir.' : 'A pastelaria ainda não confirmou o pedido. Confirme pelo WhatsApp para garantir.'; }
     else txt = 'Enviando para a cozinha…';
     el.className = 'andamento ' + cls; el.textContent = txt;
   }
@@ -685,6 +763,7 @@ a{color:inherit}
     if ((b = t.closest('.sabor'))) { abrirItem(b.getAttribute('data-id')); return; }
     if ((b = t.closest('.cat'))) { var s = $('cat-' + b.getAttribute('data-cat')); if (s) s.scrollIntoView({ block: 'start' }); return; }
     if (t.id === 'btn-recarregar') { location.reload(); return; }
+    if (t.id === 'fundo-mesa') { if (S.mesa) $('mesa-fechar').click(); return; }
     if (t.closest('[data-fechar]') || (t.classList && t.classList.contains('fundo'))) { fecharFolhas(); return; }
     if (t.id === 'pix-copiar') { var ch = $('pix-chave').textContent; (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(ch) : Promise.reject()).then(function(){ t.textContent = 'Chave copiada'; }, function(){ t.textContent = 'Copie a chave acima'; }); return; }
     if ((b = t.closest('[data-mais]'))) { var i1 = S.carrinho[+b.getAttribute('data-mais')]; if (i1) i1.qty = Math.min(MAX_QTD, i1.qty + 1); }
@@ -710,6 +789,9 @@ a{color:inherit}
   });
   $('item-adicionar').addEventListener('click', adicionarItem);
   $('btn-enviar').addEventListener('click', enviar);
+  $('mesas-grade').addEventListener('click', function(ev){ var b = ev.target.closest && ev.target.closest('[data-mesa]'); if (b) escolherMesa(b.getAttribute('data-mesa')); });
+  $('mesa-fechar').addEventListener('click', function(){ if (S.mesa) { $('fundo-mesa').classList.remove('on'); document.body.style.overflow = ''; if (S.voltarAoPedido) { S.voltarAoPedido = false; abrirFolha('fundo-pedido'); } } });
+  $('btn-trocar-mesa').addEventListener('click', function(){ S.voltarAoPedido = true; fecharFolhas(); abrirEscolhaMesa(); });
   $('env-novo').addEventListener('click', novoPedido);
   $('fundo-pedido').addEventListener('change', function(ev){
     if (ev.target && ev.target.name === 'tipo') { tipoTrocado = true; renderSituacao(); }
@@ -719,7 +801,7 @@ a{color:inherit}
     if (ev.target.id === 'cli-tel') ev.target.value = telFmt(ev.target.value);
     if (ev.target.id === 'end-cep') { var d = digitos(ev.target.value).slice(0, 8); ev.target.value = d.length > 5 ? d.slice(0, 5) + '-' + d.slice(5) : d; if (d.length === 8) buscarCep(); }
   });
-  document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') fecharFolhas(); });
+  document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') { if ($('fundo-mesa').classList.contains('on')) { if (S.mesa) $('mesa-fechar').click(); return; } fecharFolhas(); } });
   document.addEventListener('visibilitychange', function(){ if (!document.hidden) { acompanhar(); renderSituacao(); } });
 
   /* ---------- carga ---------- */
@@ -757,6 +839,7 @@ a{color:inherit}
   };
   S.carrinho = (lerLS(LS.carrinho, []) || []).filter(function(i){ return i && i.id != null && i.nome; });
   restaurarDados();
+  if (MESA_MODO) { S.mesa = lerMesa(); aplicarModoMesa(); if (!S.mesa) abrirEscolhaMesa(); else try { sessionStorage.setItem(LS.mesa, String(S.mesa)); } catch(e){} }
   setInterval(renderSituacao, 20000);
   setTimeout(function(){ if (!S.cardapio && !S.erroCarga) window.PedidoApp.receber('erro', 'Está demorando para carregar. Confira sua internet.'); }, 15000);
 })();

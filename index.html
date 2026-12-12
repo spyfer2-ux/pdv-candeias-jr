@@ -3813,6 +3813,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
   var FRESCO = 5 * MIN;        // so imprime sozinho pedido feito ha menos de 5 minutos
   var VELHO = 60 * MIN;        // pedido que ninguem recebeu em 1 hora deixa de valer
   var MAX_AUTO = 8;            // no maximo 8 impressoes automaticas a cada 10 minutos (protecao contra trote)
+  var MAX_AUTO_MESA = 20;      // pedidos feitos pelo celular na mesa (cardapio virtual): limite proprio, mais folgado
 
   var O = { fb: null, fbPromise: null, fbErro: '', pronto: false, usuario: null, lider: false, pedindoLock: false,
             config: null, cfgErro: '', ligacao: '', offset: 0, sinalPendente: null, sinalDesde: 0, aguardando: {}, aceitando: {}, feitos: {},
@@ -4250,19 +4251,19 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
   function linhaPedidoEspera(id){
     var d = O.aguardando[id] || {}, cli = d.cliente || {}, idade = Math.max(0, Math.round((Date.now() + O.offset - (ms(d.criadoEm) || Date.now())) / MIN));
     return '<div class="on-ped espera"><div><b>#' + esc((digitos(d.codigo) + '0000').slice(0, 4)) + ' · ' + esc(limpo(cli.nome, 60) || 'Cliente') + '</b>' +
-      '<small>' + (d.tipo === 'entrega' ? 'Entrega' : 'Retirada') + ' · ' + brl(d.total) + ' · feito há ' + idade + ' min</small></div>' +
+      '<small>' + textoTipo(d) + ' · ' + brl(d.total) + ' · feito há ' + idade + ' min</small></div>' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn btn-green btn-sm" onclick="onlineAceitar(\'' + id + '\')">✅ Aceitar e imprimir</button>' +
       '<button class="btn btn-gray btn-sm" onclick="onlineRecusar(\'' + id + '\')">Recusar</button></div></div>';
   }
   function htmlPedidosDoDia(){
-    var hoje = new Date().toDateString(), rot = { aberto: 'em aberto', finalizado: 'finalizado', cancelado: 'cancelado' };
+    var hoje = new Date().toDateString(), rot = { aberto: 'em aberto', finalizado: 'finalizado', cancelado: 'cancelado', mesa: 'lançado na mesa' };
     var l = lerLS(CH_HIST, []).filter(function(x){ return new Date(x.recebidoEm || x.criadoEm).toDateString() === hoje; }).reverse();
-    if (!l.length) return '<p style="color:#888;font-size:.85em">Nenhum pedido pelo WhatsApp hoje.</p>';
+    if (!l.length) return '<p style="color:#888;font-size:.85em">Nenhum pedido online hoje.</p>';
     var tot = l.reduce(function(s, x){ return s + (x.status === 'finalizado' ? Number(x.total) || 0 : 0); }, 0);
     return l.map(function(x){
       var aberta = x.status === 'aberto' && ID_OK.test(String(x.id)) && state.mesas['w_' + x.id] && !state.mesas['w_' + x.id].fechada;
       return '<div class="on-ped"><div><b>' + soHora(x.recebidoEm || x.criadoEm) + ' · #' + esc(x.codigo) + ' · ' + esc(x.nome) + '</b>' +
-        '<small>' + (x.tipo === 'entrega' ? 'Entrega' : 'Retirada') + ' · ' + brl(x.total) + ' · ' + (rot[x.status] || esc(x.status)) + '</small></div>' +
+        '<small>' + textoTipo(x) + ' · ' + brl(x.total) + ' · ' + (rot[x.status] || esc(x.status)) + '</small></div>' +
         (aberta ? '<button class="btn btn-blue btn-sm" onclick="fecharModal(\'modal-online\');abrirPedidoOnline(\'w_' + x.id + '\')">Abrir</button>' : '') + '</div>';
     }).join('') + '<p style="color:#555;font-size:.85em;margin-top:6px">' + l.length + ' pedido(s) hoje · finalizados: <b>' + brl(tot) + '</b></p>';
   }
@@ -4378,14 +4379,20 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
       triagem(true);
     }, function(e){ O.escutaErro = codErro(e); O.escuta = null; atualizarTudo(); });
   }
-  function autosRecentes(){ var lim = Date.now() - 10 * MIN; O.autos = O.autos.filter(function(t){ return t > lim; }); return O.autos.length; }
+  function autosRecentes(mesa){
+    var lim = Date.now() - 10 * MIN;
+    O.autos = O.autos.filter(function(t){ return t > lim; });
+    O.autosMesa = (O.autosMesa || []).filter(function(t){ return t > lim; });
+    return mesa ? O.autosMesa.length : O.autos.length;
+  }
   function triagem(avisar){
     var agora = Date.now() + O.offset, auto = dev().imprimir !== 'manual', novosEmEspera = 0;
     Object.keys(O.aguardando).forEach(function(id){
       if (O.aceitando[id]) return;
       var d = O.aguardando[id], idade = agora - (ms(d.criadoEm) || agora);
       if (idade > VELHO) { delete O.aguardando[id]; O.feitos[id] = 1; avisarNuvem(id, 'expirado'); return; }
-      if (auto && idade < FRESCO && autosRecentes() < MAX_AUTO) { O.autos.push(Date.now()); aceitar(id); return; }
+      var ehMesa = d.tipo === 'mesa', lim = ehMesa ? MAX_AUTO_MESA : MAX_AUTO, n = autosRecentes(ehMesa);
+      if (auto && idade < FRESCO && n < lim) { (ehMesa ? O.autosMesa : O.autos).push(Date.now()); aceitar(id); return; }
       if (!d._avisado) { d._avisado = true; novosEmEspera++; }
     });
     if (avisar && novosEmEspera) tocar();
@@ -4398,6 +4405,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     O.fb.reivindicar(id, { recebidoPor: dev().id }).then(function(ok){
       delete O.aceitando[id]; delete O.aguardando[id]; O.feitos[id] = 1;
       if (!ok) { atualizarTudo(); return; }   // outro computador ja recebeu este pedido
+      if (numMesaDoPedido(d)) { lancarNaMesa(id, d); return; }
       var c = montarConta(id, d), chave = 'w_' + id, m = contas();
       state.mesas[chave] = c; m[chave] = 1;
       salvarContas();
@@ -4415,6 +4423,40 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
       atualizarTudo();
     });
   }
+  /* ---------- pedido feito pelo cliente sentado na mesa (cardapio virtual: pedido.html?mesa) ----------
+     Os itens entram na conta da propria Mesa N (como se o garcom tivesse lancado), ja marcados como enviados
+     para a cozinha, e a comanda sai na hora com "PEDIDO PELO CELULAR". A conta e paga no caixa como qualquer mesa. */
+  function numMesaDoPedido(d){
+    if (!d || d.tipo !== 'mesa') return 0;
+    var n = parseInt(String((d.endereco && d.endereco.numero) || ''), 10);
+    return (n >= 1 && n <= NUM_MESAS) ? n : 0;
+  }
+  function lancarNaMesa(id, d){
+    var n = numMesaDoPedido(d), mesa = state.mesas[n - 1];
+    var base = montarConta(id, d), o = base.online;
+    if (!mesa.itens) mesa.itens = [];
+    if (!mesa.pagos) mesa.pagos = [];
+    var jaFoi = mesa.itens.some(function(i){ return (Number(i.env) || 0) > 0; }) || mesa.pagos.length > 0;
+    base.itens.forEach(function(i){ if (!i.taxa) { i.celular = o.nome; mesa.itens.push(i); } });
+    mesa.ultimaCozinha = { data: new Date().toISOString(), itens: o.pedido, adicional: jaFoi };
+    salvarMesas();
+    var cab = '<div class="rc-center rc-big">PEDIDO PELO CELULAR</div><div class="rc-big">Cliente: ' + esc(o.nome) + '</div>' +
+      (o.obs ? '<div>RECADO: ' + esc(o.obs) + '</div>' : '') +
+      (o.avisos || []).map(function(a){ return '<div>** ' + esc(a) + ' **</div>'; }).join('');
+    var html = gerarComandaCozinhaHTML(mesa, o.pedido, jaFoi).replace('<hr>', cab + '<hr>');
+    filaPrint.push(html); proximaImpressao();
+    var h = lerLS(CH_HIST, []);
+    h.push({ id: id, codigo: o.codigo, nome: o.nome, tel: '', tipo: 'mesa', mesa: n, criadoEm: o.criadoEm, recebidoEm: Date.now(), status: 'mesa', total: o.subtotal });
+    gravarLS(CH_HIST, h.slice(-150));
+    avisarNuvem(id, 'finalizado');   // o cliente ve "ja esta na cozinha" e os dados dele saem da nuvem
+    tocar();
+    toast('🍽️ Mesa ' + n + ' pediu pelo celular: ' + o.nome + ' (' + brl(o.subtotal) + ')', function(){ if (!document.querySelector('.modal.show')) irMesas(); });
+    if (telaAtiva('tela-mesas')) renderMesas();
+    if (telaAtiva('tela-pdv') && state.mesaAtual === n - 1) renderCart();
+    atualizarTudo();
+  }
+  function textoTipo(x){ return x.tipo === 'mesa' ? 'Mesa ' + (x.mesa || numMesaDoPedido(x) || '?') + ' (celular)' : (x.tipo === 'entrega' ? 'Entrega' : 'Retirada'); }
+
   window.onlineAceitar = function(id){ if (ID_OK.test(String(id))) aceitar(id); };
   window.onlineRecusar = function(id){
     var d = O.aguardando[id]; if (!d || !ID_OK.test(String(id))) return;

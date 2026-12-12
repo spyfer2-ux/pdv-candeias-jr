@@ -145,6 +145,13 @@ button{cursor:pointer;border:none;background:none}
   .sabor{padding:4px 0}
   .sem-num .sabor{padding-left:0}
 }
+/* botao fixo: pedido da mesa (abre pedido.html?mesa) */
+.pedir-mesa{position:fixed;left:0;right:0;bottom:0;z-index:40;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(rgba(255,251,239,0),var(--papel) 35%)}
+.pedir-mesa a{display:flex;justify-content:center;align-items:center;gap:10px;max-width:560px;margin:0 auto;padding:14px 18px;border-radius:16px;background:var(--vermelho);color:var(--branco);font-weight:800;font-size:1.1rem;text-decoration:none;box-shadow:0 5px 0 var(--vermelho-escuro)}
+.pedir-mesa a:active{transform:translateY(3px);box-shadow:0 2px 0 var(--vermelho-escuro)}
+.pedir-mesa small{display:block;font-weight:600;font-size:.8rem;opacity:.9}
+body{padding-bottom:96px}
+@media print{.pedir-mesa{display:none!important}body{padding-bottom:0}}
 </style>
 </head>
 <body>
@@ -166,6 +173,11 @@ button{cursor:pointer;border:none;background:none}
   </div>
 </header>
 
+<div class="pedir-mesa"><a id="link-pedir-mesa" href="pedido.html?mesa"><span aria-hidden="true">🍽️</span><span>Fazer pedido da minha mesa<small>Vai direto para a cozinha · paga no caixa no final</small></span></a></div>
+<script>
+// cardapio.html?mesa=3 (QR Code de uma mesa especifica) ja leva o numero para o pedido
+(function(){ var m = /[?&#]mesa=(\d)\b/.exec(location.search + location.hash); if (m && +m[1] >= 1 && +m[1] <= 8) document.getElementById('link-pedir-mesa').href = 'pedido.html?mesa=' + m[1]; })();
+</script>
 <div class="conteudo topo-aviso"><div id="aviso-topo"></div></div>
 <div class="pagina">
   <div class="faixa" id="faixa">
