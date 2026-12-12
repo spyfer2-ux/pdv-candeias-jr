@@ -589,18 +589,28 @@ function init() {
     // Primeiro uso neste navegador: usa o cardápio padrão completo
     state.produtos = _padrao;
   } else {
-    // Já existe lista salva: mescla adicionando itens/categorias novos do código
-    // (ex.: Atum e Berinjela) que ainda não estejam na lista salva,
-    // sem apagar as edições de preço já feitas
-    var _idsSalvos = {};
-    _salvos.forEach(function(p){ _idsSalvos[p.id] = true; });
-    _padrao.forEach(function(p){
-      if (!_idsSalvos[p.id]) { _salvos.push(p); }
-    });
+    // Já existe lista salva: acrescenta só os produtos que ENTRARAM no cardápio padrão do código
+    // (ex.: Atum e Berinjela) depois da última vez que este navegador abriu o PDV,
+    // sem apagar as edições de preço já feitas.
+    // Produto apagado no Gerencial NÃO volta. Antes, todo produto padrão que não estivesse na lista
+    // salva era recolocado a cada abertura da página, e o que tinha sido apagado reaparecia.
+    // Para saber o que é novo, o navegador guarda os números (ids) do padrão que ele já conhece.
+    var _conhecidos = null;
+    try { _conhecidos = JSON.parse(localStorage.getItem('opg_produtos_padrao_vistos_cj') || 'null'); } catch (e) { _conhecidos = null; }
+    if (Array.isArray(_conhecidos)) {
+      var _idsSalvos = {}, _idsConhecidos = {};
+      _salvos.forEach(function(p){ _idsSalvos[p.id] = true; });
+      _conhecidos.forEach(function(id){ _idsConhecidos[id] = true; });
+      _padrao.forEach(function(p){
+        if (!_idsSalvos[p.id] && !_idsConhecidos[p.id]) { _salvos.push(p); }
+      });
+    }
+    // (na primeira abertura com esta regra ainda não há essa anotação: a lista salva vale como está)
     state.produtos = _salvos;
     // Persiste a lista já atualizada
     localStorage.setItem('opg_produtos_cj', JSON.stringify(state.produtos));
   }
+  try { localStorage.setItem('opg_produtos_padrao_vistos_cj', JSON.stringify(PRODUTOS_DEFAULT.map(function(p){ return p.id; }))); } catch (e) {}
   state.vendas = JSON.parse(localStorage.getItem('opg_vendas_cj') || '[]');
   var mSalvas = JSON.parse(localStorage.getItem('opg_mesas_cj') || 'null');
   // O PDV ganhou mesa(s): na lista que estava salva, a ultima posicao era o cartao "Clientes". Ele continua
@@ -717,6 +727,24 @@ function getCats() {
   state.produtos.forEach(function(p){ if (cats.indexOf(p.cat) < 0) cats.push(p.cat); });
   return ['Todos'].concat(ordenarCats(cats));
 }
+// Ordem alfabetica dos produtos dentro de cada categoria (ignora acento e maiuscula; numero no nome conta
+// como numero, entao "350ml" vem antes de "600ml"). Como a ordem e calculada na hora de desenhar, produto
+// novo, renomeado ou que muda de categoria ja aparece no lugar certo. A lista guardada (state.produtos)
+// nao muda de ordem: o cardapio virtual e o Freezer continuam na ordem de antes.
+var _cmpTexto = null;
+function cmpTexto(a, b) {
+  if (_cmpTexto === null) {
+    try { _cmpTexto = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true }).compare; } catch (e) { _cmpTexto = false; }
+  }
+  a = String(a == null ? '' : a); b = String(b == null ? '' : b);
+  return _cmpTexto ? _cmpTexto(a, b) : a.localeCompare(b, 'pt-BR', { sensitivity: 'base', numeric: true });
+}
+function ordenarProdutos(lista) {
+  return lista.slice().sort(function(a, b){
+    return cmpTexto(a.cat, b.cat) || (a.cat === b.cat ? 0 : (String(a.cat) < String(b.cat) ? -1 : 1)) ||
+      cmpTexto(a.nome, b.nome) || ((Number(a.id) || 0) - (Number(b.id) || 0));
+  });
+}
 
 function renderFiltros() {
   var cats = getCats();
@@ -740,11 +768,11 @@ function filtrarProds() {
 
 function renderProds() {
   var busca = document.getElementById('busca').value.toLowerCase();
-  var lista = state.produtos.filter(function(p){
+  var lista = ordenarProdutos(state.produtos.filter(function(p){
     var catOk = state.filtroAtivo === 'Todos' || p.cat === state.filtroAtivo;
     var bOk = !busca || p.nome.toLowerCase().indexOf(busca) >= 0 || (p.cat||'').toLowerCase().indexOf(busca) >= 0;
     return catOk && bOk;
-  });
+  }));
   var el = document.getElementById('prods-grid');
   if (!lista.length) {
     el.innerHTML = '<div class="empty"><div class="ei">🔍</div><p>Nenhum produto encontrado</p></div>';
@@ -1942,7 +1970,7 @@ function gerarProdutosAdmin() {
 
   // --- Lista por categoria ---
   cats.forEach(function(cat){
-    var itens = state.produtos.filter(function(p){ return p.cat === cat; });
+    var itens = ordenarProdutos(state.produtos.filter(function(p){ return p.cat === cat; }));
     html += '<div class="adm-cat" style="margin-bottom:22px"><h4 style="color:var(--red);margin-bottom:8px;border-bottom:1px solid rgba(192,57,43,.2);padding-bottom:6px">' + escAdm(cat) + ' <span style="color:#aaa;font-size:.75em;font-weight:400">(' + itens.length + ')</span></h4>' +
     '<table><thead><tr><th>#</th><th>Produto</th><th>Preço (R$)</th><th>Categoria</th><th>Adicionais</th><th></th></tr></thead><tbody>' +
     itens.map(function(p){
@@ -1950,7 +1978,7 @@ function gerarProdutosAdmin() {
       var addsLabel = adds.length > 0
         ? '<span title="' + escAdm(adds.map(function(a){ return a.nome + ' R$ ' + fmtPreco(a.preco); }).join(', ')) + '" style="background:rgba(192,57,43,.08);border:1px solid rgba(192,57,43,.2);border-radius:20px;padding:2px 9px;font-size:.75em;color:#c0392b;white-space:nowrap">' + adds.length + ' adicionai' + (adds.length === 1 ? 'l' : 's') + '</span>'
         : '<span style="color:#bbb;font-size:.78em">Nenhum</span>';
-      return '<tr data-busca="' + escAdm((p.nome + ' ' + p.cat).toLowerCase()) + '">' +
+      return '<tr data-pid="' + p.id + '" data-busca="' + escAdm((p.nome + ' ' + p.cat).toLowerCase()) + '">' +
         '<td style="color:#555">' + (p.id < 1000 ? p.id : '') + '</td>' +
         '<td><input type="text" value="' + escAdm(p.nome) + '" style="' + ADM_INP + ';width:100%;min-width:200px" onchange="updateNome(' + p.id + ',this.value)"></td>' +
         '<td><input type="text" inputmode="decimal" value="' + fmtPreco(p.preco) + '" style="' + ADM_INP + ';width:80px;text-align:right" onchange="updatePreco(' + p.id + ',this.value)"></td>' +
@@ -2010,6 +2038,22 @@ function updateNome(id, val) {
   if (!val) { alert('O nome não pode ficar vazio'); gerarProdutosAdmin(); return; }
   p.nome = val;
   salvarProdutos();
+  reposicionarLinhaAdmin(id);
+}
+// Depois de renomear, leva a linha do produto para o lugar alfabetico dela dentro da categoria.
+// A lista nao e redesenhada: so essa linha muda de lugar, e quem esta digitando nela continua nela.
+function reposicionarLinhaAdmin(id) {
+  var p = getProdById(id), tr = document.querySelector('#admin-prods tr[data-pid="' + id + '"]');
+  if (!p || !tr) return;
+  tr.setAttribute('data-busca', (p.nome + ' ' + p.cat).toLowerCase());
+  var corpo = tr.parentNode;
+  var ordem = ordenarProdutos(state.produtos.filter(function(x){ return x.cat === p.cat; }));
+  var prox = ordem[ordem.indexOf(p) + 1];
+  var alvo = prox ? corpo.querySelector('tr[data-pid="' + prox.id + '"]') : null;
+  if (tr.nextElementSibling === alvo) return;   // ja esta no lugar certo
+  var foco = document.activeElement, dentro = !!(foco && tr.contains(foco));
+  corpo.insertBefore(tr, alvo);                 // sem alvo = vai para o fim da categoria
+  if (dentro && foco.focus) { try { foco.focus(); } catch (e) {} }
 }
 
 function updatePreco(id, val) {
