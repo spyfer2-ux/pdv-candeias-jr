@@ -112,6 +112,11 @@ body{font-family:'Segoe UI',sans-serif;background:#f0f0f0;color:#222;min-height:
 .tl{display:flex;justify-content:space-between;align-items:center;margin-bottom:5px}
 .tl .lab{color:#cccccc;font-size:.83em}
 .tl .val{font-weight:700;color:var(--green)}
+.tl-desc .desc-ctrl{display:flex;align-items:center;gap:4px}
+.tl-desc input{width:70px;padding:3px 6px;border-radius:6px;border:1px solid #555;background:#2a2a2a;color:#fff;font-size:.85em;text-align:right}
+.tl-desc select{padding:3px 2px;border-radius:6px;border:1px solid #555;background:#2a2a2a;color:#fff;font-size:.8em}
+.tl-desc .val{color:#ff6b6b!important;min-width:70px;text-align:right}
+.tela.modo-consumo .tl-desc{display:none!important}
 .tl.big .lab{font-size:.95em;color:#fff}
 .tl.big .val{font-size:1.4em;color:#fff}
 .pgto-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:8px 0}
@@ -363,6 +368,7 @@ table tr:hover td{background:rgba(192,57,43,.06)}
       <div class="cart-items" id="cart-items"></div>
       <div class="cart-foot">
         <div class="tl"><span class="lab">Subtotal</span><span class="val" id="sub-total">R$ 0,00</span></div>
+        <div class="tl tl-desc"><span class="lab">🏷️ Desconto</span><span class="desc-ctrl"><input type="number" id="desc-valor" min="0" step="0.01" placeholder="0" inputmode="decimal" oninput="mudarDesconto()"><select id="desc-tipo" onchange="mudarDesconto()"><option value="rs">R$</option><option value="pc">%</option></select><span class="val" id="desc-res">- R$ 0,00</span></span></div>
         <div id="pagos-parciais"></div>
         <div class="tl big"><span class="lab" id="lbl-total">TOTAL</span><span class="val" id="cart-total">R$ 0,00</span></div>
         <div class="aviso-consumo">🍽️ CONSUMO PRÓPRIO — não entra no faturamento nem no caixa</div>
@@ -691,8 +697,29 @@ function valorItensPagosMesa(m) {
 function calcPendenteMesa(m) {
   var conta = calcTotalMesa(m) + valorItensPagosMesa(m);
   var pago = (m.pagos || []).reduce(function(s,p){return s+p.valor;},0);
-  return Math.max(0, Math.round((conta - pago) * 100) / 100);
+  return Math.max(0, Math.round((conta - descontoMesa(m) - pago) * 100) / 100);
 }
+
+// ======= DESCONTO =======
+// Desconto da conta inteira: em R$ ou em % (sobre o subtotal). Nunca passa do valor da conta.
+function descontoMesa(m) {
+  if (!m || m.consumo) return 0;
+  var v = Number(m.descVal) || 0;
+  if (v <= 0) return 0;
+  var conta = calcTotalMesa(m) + valorItensPagosMesa(m);
+  var d = m.descTipo === 'pc' ? conta * Math.min(v, 100) / 100 : v;
+  return Math.max(0, Math.min(conta, Math.round(d * 100) / 100));
+}
+function mudarDesconto() {
+  var m = state.mesas[state.mesaAtual]; if (!m) return;
+  var v = parseFloat(String(document.getElementById('desc-valor').value).replace(',', '.')) || 0;
+  m.descVal = v > 0 ? v : 0;
+  m.descTipo = document.getElementById('desc-tipo').value;
+  salvarMesas();
+  renderCart();
+  renderMesas();
+}
+function limparDesconto(m) { if (m) { delete m.descVal; delete m.descTipo; } }
 
 function abrirMesa(num) {
   state.mesaAtual = num - 1;
@@ -707,10 +734,10 @@ function abrirMesa(num) {
   selPgto('dinheiro');
 }
 
-function cancelarPedido() { var m = state.mesas[state.mesaAtual]; if (!m) return; if (!m.itens.length) { alert('Nao ha pedido para cancelar nesta mesa.'); return; } if (!confirm('Tem certeza que deseja CANCELAR o pedido ' + (m.consumo ? 'do CONSUMO PRÓPRIO' : 'da Mesa ' + m.num) + '?\n\nTodos os itens NAO PAGOS serao apagados. Esta acao nao pode ser desfeita.')) return; m.itens = []; salvarMesas(); renderCart(); renderMesas(); irMesas(); } function salvarPedido() { var m = state.mesas[state.mesaAtual]; if (!m) return; if (!m.itens.length && !(m.pagos && m.pagos.length)) { alert('Adicione itens antes de deixar o pedido em aberto.'); return; } salvarMesas(); renderMesas(); irMesas(); } function limparMesa() {
+function cancelarPedido() { var m = state.mesas[state.mesaAtual]; if (!m) return; if (!m.itens.length) { alert('Nao ha pedido para cancelar nesta mesa.'); return; } if (!confirm('Tem certeza que deseja CANCELAR o pedido ' + (m.consumo ? 'do CONSUMO PRÓPRIO' : 'da Mesa ' + m.num) + '?\n\nTodos os itens NAO PAGOS serao apagados. Esta acao nao pode ser desfeita.')) return; m.itens = []; if (!(m.pagos && m.pagos.length)) limparDesconto(m); salvarMesas(); renderCart(); renderMesas(); irMesas(); } function salvarPedido() { var m = state.mesas[state.mesaAtual]; if (!m) return; if (!m.itens.length && !(m.pagos && m.pagos.length)) { alert('Adicione itens antes de deixar o pedido em aberto.'); return; } salvarMesas(); renderMesas(); irMesas(); } function limparMesa() {
   var m = state.mesas[state.mesaAtual];
   if (!confirm('Limpar todos os itens da Mesa ' + m.num + '?')) return;
-  m.itens = []; m.pagos = [];
+  m.itens = []; m.pagos = []; limparDesconto(m);
   salvarMesas();
   renderCart();
   renderMesas();
@@ -1005,6 +1032,10 @@ function renderCart() {
   var total = calcTotalMesa(mesa);
   var pendente = calcPendenteMesa(mesa);
   document.getElementById('sub-total').textContent = 'R$ ' + total.toFixed(2).replace('.',',');
+  var _dv = document.getElementById('desc-valor'), _dt = document.getElementById('desc-tipo');
+  if (_dv && document.activeElement !== _dv) _dv.value = mesa.descVal ? mesa.descVal : '';
+  if (_dt && document.activeElement !== _dt) _dt.value = mesa.descTipo === 'pc' ? 'pc' : 'rs';
+  var _dr = document.getElementById('desc-res'); if (_dr) _dr.textContent = '- R$ ' + descontoMesa(mesa).toFixed(2).replace('.',',');
   document.getElementById('cart-total').textContent = 'R$ ' + pendente.toFixed(2).replace('.',',');
   var elPg = document.getElementById('pagos-parciais');
   if (elPg) {
@@ -1361,7 +1392,7 @@ function finalizarVenda() {
   }
   document.getElementById('val-recebido').value = '';
   var venda = registrarVendaMesa(mesa);
-  mesa.itens = []; mesa.pagos = [];
+  mesa.itens = []; mesa.pagos = []; limparDesconto(mesa);
   salvarMesas();
   renderMesas();
   mostrarRecibo(venda);
@@ -1380,6 +1411,8 @@ function registrarVendaMesa(mesa) {
     todosItens: todosItens,
     totalGeral: totalGeral
   };
+  var _desc = descontoMesa(mesa);
+  if (_desc > 0) { venda.desconto = _desc; venda.subtotal = Math.round((totalGeral + _desc) * 100) / 100; }
   state.vendas.push(venda);
   localStorage.setItem('opg_vendas_cj', JSON.stringify(state.vendas));
   // Envia venda para Firebase (candeia-jr -> pdv_vendas)
@@ -1395,6 +1428,7 @@ function registrarVendaMesa(mesa) {
       pagamentos: venda.pagamentos,
       data: venda.data
     };
+    if (venda.desconto) { fbVenda.desconto = venda.desconto; fbVenda.subtotal = venda.subtotal; }
     if (mesa && mesa.online) fbVenda.origem = mesa.online.tipo === 'mesa' ? 'mesa_celular' : 'whatsapp';   // pedido que chegou pela pagina de pedidos online
     window._pdvFirestore.addDoc(
       window._pdvFirestore.collection(window._pdvFirestore.db, 'pdv_vendas_candeiasjr'),
@@ -1524,7 +1558,8 @@ return '<div class="rc-lin"><div class="rc-it">' + item.qty + 'x ' + item.nome +
     }).join('') : '';
   var total = calcTotalMesa(mesa) + (reimpressao ? 0 : valorItensPagosMesa(mesa));
   var pago = mesa.pagos.reduce(function(s,p){return s+p.valor;},0);
-  var pendente = Math.max(0, Math.round((total - pago) * 100) / 100);
+  var descCmd = reimpressao ? 0 : descontoMesa(mesa);
+  var pendente = Math.max(0, Math.round((total - descCmd - pago) * 100) / 100);
   return '<div class="recibo-print cozinha">' +
     '<div class="rc-center">' + ESTAB + ' - COMANDA' + (reimpressao ? ' (REIMPRESSÃO)' : '') + '</div>' +
     '<div class="rc-lin"><span class="rc-big">' + (mesa.consumo ? 'CONSUMO PRÓPRIO' : (mesa.rotulo || 'MESA ' + mesa.num)) + '</span><span>' + agora + '</span></div>' +
@@ -1533,6 +1568,8 @@ return '<div class="rc-lin"><div class="rc-it">' + item.qty + 'x ' + item.nome +
     itensHTML +
     pagosHTML +
     '<hr>' +
+    (descCmd > 0 ? '<div class="rc-lin"><span>Subtotal</span><span>R$ ' + total.toFixed(2).replace('.',',') + '</span></div>' +
+      '<div class="rc-lin"><span>Desconto' + (mesa.descTipo === 'pc' ? ' (' + mesa.descVal + '%)' : '') + '</span><span>- R$ ' + descCmd.toFixed(2).replace('.',',') + '</span></div>' : '') +
     (pago > 0 ? '<div class="rc-lin"><span>Total</span><span>R$ ' + total.toFixed(2).replace('.',',') + '</span></div>' +
       '<div class="rc-lin"><span>Pago</span><span>R$ ' + pago.toFixed(2).replace('.',',') + '</span></div>' : '') +
     '<div class="rc-lin rc-big"><span>' + (mesa.consumo ? 'SEM COBRANÇA' : (pago > 0 ? 'PENDENTE' : 'TOTAL')) + '</span><span>R$ ' + pendente.toFixed(2).replace('.',',') + '</span></div>' +
@@ -1566,6 +1603,8 @@ return '<div class="rc-lin"><div class="rc-it">' + i.qty + 'x ' + i.nome + addsR
     '<hr>' +
     itensStr +
     '<hr>' +
+    (v.desconto > 0 ? '<div class="rc-lin"><span>Subtotal</span><span>R$ ' + (v.subtotal || 0).toFixed(2).replace('.',',') + '</span></div>' +
+      '<div class="rc-lin"><span>Desconto</span><span>- R$ ' + v.desconto.toFixed(2).replace('.',',') + '</span></div>' : '') +
     '<div class="rc-lin rc-big"><span>TOTAL</span><span>R$ ' + v.totalGeral.toFixed(2).replace('.',',') + '</span></div>' +
     pgtoStr +
     '</div>';
