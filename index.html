@@ -1414,6 +1414,7 @@ function registrarVendaMesa(mesa) {
   };
   var _desc = descontoMesa(mesa);
   if (_desc > 0) { venda.desconto = _desc; venda.subtotal = Math.round((totalGeral + _desc) * 100) / 100; }
+  if (mesa.viagem) { venda.rotulo = mesa.rotulo || 'PEDIDO VIAGEM'; venda.tipoPedido = 'viagem'; }   // pedido para viagem / levar
   state.vendas.push(venda);
   localStorage.setItem('opg_vendas_cj', JSON.stringify(state.vendas));
   // Envia venda para Firebase (candeia-jr -> pdv_vendas)
@@ -1430,6 +1431,7 @@ function registrarVendaMesa(mesa) {
       data: venda.data
     };
     if (venda.desconto) { fbVenda.desconto = venda.desconto; fbVenda.subtotal = venda.subtotal; }
+    if (mesa && mesa.viagem) { fbVenda.origem = 'viagem'; fbVenda.rotulo = venda.rotulo; }
     if (mesa && mesa.online) fbVenda.origem = mesa.online.tipo === 'mesa' ? 'mesa_celular' : 'whatsapp';   // pedido que chegou pela pagina de pedidos online
     window._pdvFirestore.addDoc(
       window._pdvFirestore.collection(window._pdvFirestore.db, 'pdv_vendas_candeiasjr'),
@@ -4931,5 +4933,139 @@ window._pdvOnlineCarregar = (() => {
 })();
 </script>
 <!-- ===== FIM TROCAR MESA ===== -->
+<!-- ===== PEDIDOS PARA VIAGEM / LEVAR ===== -->
+<style>
+.mesa-card.viagem{border-color:#e67e22!important;background:rgba(230,126,34,.07)!important}
+.mesa-card.viagem:hover{border-color:#d35400!important;box-shadow:0 12px 30px rgba(230,126,34,.35)!important}
+.mesa-card.viagem .mesa-status{color:#d35400!important;font-weight:700}
+.mesa-card.viagem.viagem-aberto{border-width:4px!important;background:rgba(230,126,34,.22)!important;box-shadow:0 6px 20px rgba(230,126,34,.4)}
+.mesa-card.viagem .mesa-itens-badge{background:#e67e22}
+.mesa-card.viagem .mesa-num{font-size:.98em;word-break:break-word}
+#tela-pdv.modo-viagem .pdv-mesa-info{color:#e67e22}
+.rc-viagem{text-align:center;font-weight:800;font-size:1.25em;border:2px solid #000;padding:3px 0;margin:4px 0}
+</style>
+<script>
+(function(){
+  // 3 cartoes de VIAGEM na tela de mesas. Cada conta fica em state.mesas.vg1/vg2/vg3 (propriedade nomeada:
+  // nao entra na lista de mesas normais) e e salva na chave propria abaixo.
+  var QTD = 3, CH = 'opg_viagem_cj';
+  function ler(){ try { return JSON.parse(localStorage.getItem(CH) || '{}') || {}; } catch(e){ return {}; } }
+  function esc(t){ return String(t == null ? '' : t).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function brl(v){ return 'R$ ' + (Number(v) || 0).toFixed(2).replace('.', ','); }
+  function conta(k){
+    var ms = window.state && state.mesas; if (!ms) return null;
+    var ch = 'vg' + k;
+    if (!ms[ch]) {
+      var c = ler()[ch];
+      ms[ch] = (c && Array.isArray(c.itens)) ? c : { num: 'VIAGEM ' + k, itens: [], pagos: [] };
+      if (!Array.isArray(ms[ch].pagos)) ms[ch].pagos = [];
+      ms[ch].viagem = k; ms[ch].num = 'VIAGEM ' + k;
+    }
+    return ms[ch];
+  }
+  function vazia(c){ return !(c.itens || []).length && !(c.pagos || []).length; }
+  // limparTudo: ao voltar pra tela de mesas, toda viagem sem itens volta a ficar livre (sem nome).
+  // Num salvamento comum, so limpa as viagens vazias que nao sao a conta aberta agora.
+  function salvarViagens(limparTudo){
+    var o = {};
+    for (var k = 1; k <= QTD; k++) {
+      var c = conta(k); if (!c) continue;
+      if (vazia(c) && (limparTudo || state.mesaAtual !== 'vg' + k)) { delete c.nome; delete c.rotulo; delete c.ultimaCozinha; }
+      o['vg' + k] = c;
+    }
+    try { localStorage.setItem(CH, JSON.stringify(o)); } catch(e){}
+  }
+  var _salvarAnt = window.salvarMesas;
+  window.salvarMesas = function(){ var r = _salvarAnt.apply(this, arguments); try { salvarViagens(); } catch(e){ console.warn('[viagem] salvar', e); } return r; };
+
+  function modoViagem(on){
+    var t = document.getElementById('tela-pdv');
+    if (t) { t.classList.toggle('modo-viagem', !!on); if (on) t.classList.remove('modo-consumo'); }
+    if (on) {
+      var b = document.getElementById('btn-deixar-aberto'); if (b) b.textContent = '📋 DEIXAR EM ABERTO (pagar depois)';
+      var l = document.getElementById('lbl-total'); if (l) l.textContent = 'TOTAL';
+    }
+  }
+  function rotular(c){
+    var txt = '🛍️ PEDIDO VIAGEM · ' + (c.nome || '');
+    document.getElementById('pdv-mesa-label').textContent = txt;
+    document.getElementById('cart-mesa-label').textContent = 'Viagem · ' + (c.nome || '');
+  }
+  window.abrirViagem = function(k){
+    var c = conta(k); if (!c) return;
+    if (!c.nome) {
+      var n = prompt('PEDIDO PARA VIAGEM ' + k + '\n\nNome do cliente:');
+      if (n == null) return;
+      n = String(n).trim().toUpperCase();
+      if (!n) { alert('Digite o nome do cliente.'); return; }
+      c.nome = n; c.rotulo = 'PEDIDO VIAGEM · ' + n;
+    }
+    state.mesaAtual = 'vg' + k;
+    try { salvarViagens(); } catch(e){}
+    state.pgto = 'dinheiro';
+    window._clienteAtual = null;
+    modoViagem(true);
+    rotular(c);
+    mostrarTela('tela-pdv');
+    var vr = document.getElementById('val-recebido'); if (vr) vr.value = '';
+    renderFiltros(); renderProds(); renderCart();
+    if (window.selPgto) selPgto('dinheiro');
+  };
+  // trocar o nome do cliente da viagem aberta (toque no titulo do PDV)
+  window.renomearViagem = function(){
+    var c = window.state && state.mesas[state.mesaAtual]; if (!c || !c.viagem) return;
+    var n = prompt('Nome do cliente (viagem):', c.nome || ''); if (n == null) return;
+    n = String(n).trim().toUpperCase(); if (!n) return;
+    c.nome = n; c.rotulo = 'PEDIDO VIAGEM · ' + n; salvarMesas(); rotular(c);
+  };
+  var lbl = document.getElementById('pdv-mesa-label');
+  if (lbl) lbl.addEventListener('click', function(){ var c = window.state && state.mesas[state.mesaAtual]; if (c && c.viagem) renomearViagem(); });
+
+  // qualquer outra conta aberta tira o modo viagem
+  ['abrirMesa', 'abrirConsumoProprio', 'abrirPedidoOnline'].forEach(function(f){
+    var ant = window[f]; if (typeof ant !== 'function') return;
+    window[f] = function(){ modoViagem(false); return ant.apply(this, arguments); };
+  });
+
+  // na comanda (cozinha e completa): faixa bem visivel de PARA VIAGEM
+  var _infoAnt = window.onlineInfoComanda;
+  window.onlineInfoComanda = function(mesa){
+    var r = _infoAnt ? _infoAnt(mesa) : '';
+    if (mesa && (mesa.viagem || /^PEDIDO VIAGEM/.test(mesa.rotulo || ''))) r = '<div class="rc-viagem">*** PARA VIAGEM / LEVAR ***</div>' + r;
+    return r;
+  };
+
+  var _renderAnt = window.renderMesas;
+  window.renderMesas = function(){
+    var r = _renderAnt.apply(this, arguments);
+    try {
+      var grid = document.getElementById('mesas-grid'); if (!grid) return r;
+      Array.prototype.forEach.call(grid.querySelectorAll('.mesa-card.viagem'), function(el){ el.remove(); });
+      var html = '';
+      for (var k = 1; k <= QTD; k++) {
+        var c = conta(k); if (!c) continue;
+        var aberto = !vazia(c) || !!c.nome;
+        var qtd = (c.itens || []).reduce(function(s, i){ return s + (Number(i.qty) || 1); }, 0);
+        var pend = calcPendenteMesa(c);
+        html += '<div class="mesa-card viagem' + (aberto ? ' viagem-aberto' : '') + '" onclick="abrirViagem(' + k + ')">' +
+          (qtd > 0 ? '<div class="mesa-itens-badge">' + (Math.round(qtd * 100) / 100) + '</div>' : '') +
+          '<div class="mesa-icon">🛍️</div>' +
+          '<div class="mesa-num">' + (c.nome ? 'Viagem · ' + esc(c.nome) : 'Viagem ' + k) + '</div>' +
+          '<div class="mesa-status">' + (aberto ? 'Para levar' : 'Livre') + '</div>' +
+          (!vazia(c) ? '<div class="mesa-total">' + (pend > 0 ? 'Pendente: ' + brl(pend) : '✅ Paga') + '</div>' : '') +
+          '</div>';
+      }
+      var cli = grid.querySelector('.mesa-card.cliente');
+      if (cli) cli.insertAdjacentHTML('beforebegin', html); else grid.insertAdjacentHTML('beforeend', html);
+    } catch(e){ console.warn('[viagem] cartoes', e); }
+    return r;
+  };
+  // voltou pra tela de mesas sem lancar nada: a viagem volta a ficar livre (sem nome)
+  var _irAnt = window.irMesas;
+  window.irMesas = function(){ try { salvarViagens(true); } catch(e){} return _irAnt.apply(this, arguments); };
+  if (document.getElementById('mesas-grid')) renderMesas();
+})();
+</script>
+<!-- ===== FIM PEDIDOS PARA VIAGEM ===== -->
 </body>
 </html>
