@@ -1414,7 +1414,7 @@ function registrarVendaMesa(mesa) {
   };
   var _desc = descontoMesa(mesa);
   if (_desc > 0) { venda.desconto = _desc; venda.subtotal = Math.round((totalGeral + _desc) * 100) / 100; }
-  if (mesa.viagem) { venda.rotulo = 'PARA VIAGEM ' + mesa.viagem; venda.tipoPedido = 'viagem'; }   // pedido para viagem / levar
+  if (mesa.viagem) { venda.rotulo = 'PARA VIAGEM'; venda.tipoPedido = 'viagem'; }   // pedido para viagem / levar
   state.vendas.push(venda);
   localStorage.setItem('opg_vendas_cj', JSON.stringify(state.vendas));
   // Envia venda para Firebase (candeia-jr -> pdv_vendas)
@@ -4942,7 +4942,7 @@ window._pdvOnlineCarregar = (() => {
 .mesa-card.viagem .mesa-itens-badge{background:#e67e22}
 .mesa-card.viagem .mesa-num{font-size:.98em;word-break:break-word}
 #tela-pdv.modo-viagem .pdv-mesa-info{color:#e67e22}
-.rc-viagem{text-align:center;font-weight:800;font-size:1.25em;border:2px solid #000;padding:3px 0;margin:4px 0}
+.recibo-print .rc-big.rc-viagem-tit{font-size:1.9em;font-weight:900;letter-spacing:.5px}
 </style>
 <script>
 (function(){
@@ -4959,7 +4959,7 @@ window._pdvOnlineCarregar = (() => {
       var c = ler()[ch];
       ms[ch] = (c && Array.isArray(c.itens)) ? c : { num: 'VIAGEM ' + k, itens: [], pagos: [] };
       if (!Array.isArray(ms[ch].pagos)) ms[ch].pagos = [];
-      ms[ch].viagem = k; ms[ch].num = 'VIAGEM ' + k; ms[ch].rotulo = 'PARA VIAGEM ' + k; delete ms[ch].nome;
+      ms[ch].viagem = k; ms[ch].num = 'VIAGEM ' + k; ms[ch].rotulo = 'PARA VIAGEM'; delete ms[ch].nome;
     }
     return ms[ch];
   }
@@ -4992,7 +4992,7 @@ window._pdvOnlineCarregar = (() => {
   }
   window.abrirViagem = function(k){
     var c = conta(k); if (!c) return;
-    c.rotulo = 'PARA VIAGEM ' + k;   // sem nome: so marca que o cliente vai levar
+    c.rotulo = 'PARA VIAGEM';   // sem nome: so marca que o cliente vai levar
     state.mesaAtual = 'vg' + k;
     try { salvarViagens(); } catch(e){}
     state.pgto = 'dinheiro';
@@ -5010,13 +5010,12 @@ window._pdvOnlineCarregar = (() => {
     window[f] = function(){ modoViagem(false); return ant.apply(this, arguments); };
   });
 
-  // na comanda (cozinha e completa): faixa bem visivel de PARA VIAGEM
-  var _infoAnt = window.onlineInfoComanda;
-  window.onlineInfoComanda = function(mesa){
-    var r = _infoAnt ? _infoAnt(mesa) : '';
-    if (mesa && (mesa.viagem || /VIAGEM/.test(mesa.rotulo || ''))) r = '<div class="rc-viagem">*** PARA VIAGEM / LEVAR ***</div>' + r;
-    return r;
-  };
+  // na comanda (cozinha, completa e reimpressao): so "PARA VIAGEM", grande e em negrito, no lugar do numero da mesa
+  function destacar(html){ return String(html).replace('<span class="rc-big">PARA VIAGEM</span>', '<span class="rc-big rc-viagem-tit"><b>PARA VIAGEM</b></span>'); }
+  ['gerarComandaCozinhaHTML', 'gerarComandaHTML'].forEach(function(f){
+    var ant = window[f]; if (typeof ant !== 'function') return;
+    window[f] = function(){ return destacar(ant.apply(this, arguments)); };
+  });
 
   var _renderAnt = window.renderMesas;
   window.renderMesas = function(){
