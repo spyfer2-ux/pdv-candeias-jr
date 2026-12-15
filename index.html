@@ -346,6 +346,7 @@ table tr:hover td{background:rgba(192,57,43,.06)}
     <div id="pdv-relogio" style="color:var(--gold);font-size:.85em;font-weight:600"></div>
     <div style="display:flex;gap:7px;flex-wrap:wrap">
       <button class="btn btn-gold btn-sm btn-dividir-hdr" onclick="abrirDivisao()">💳 Dividir</button>
+      <button class="btn btn-sm" id="btn-trocar-mesa" onclick="abrirTrocaMesa()" style="background:#8e44ad;color:#fff">🔀 Trocar Mesa</button>
       <button class="btn btn-blue btn-sm" onclick="imprimirComanda()">🖨️ Comanda</button>
       <button class="btn btn-gray btn-sm" onclick="voltarMesas()">🏠 Mesas</button>
       <div style="position:relative;display:inline-block"><button onclick="toggleFerramentas()" id="btn-ferramentas" style="background:#555;color:#fff;border:none;border-radius:8px;padding:7px 13px;font-size:.82em;cursor:pointer;display:flex;align-items:center;gap:5px;height:32px">🔧 Ferramentas</button><div id="menu-ferramentas" style="display:none;position:absolute;right:0;top:110%;background:#222;border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,.5);min-width:210px;z-index:9999;overflow:hidden"><div onclick="abrirCalculadoraFlutuante();fecharMenuFerramentas()" style="padding:12px 16px;cursor:pointer;color:#fff;border-bottom:1px solid #333" onmouseover="this.style.background='#333'" onmouseout="this.style.background='transparent'">🧲 Calculadora</div><div onclick="abrirRelatorios();fecharMenuFerramentas()" style="padding:12px 16px;cursor:pointer;color:#fff;border-bottom:1px solid #333" onmouseover="this.style.background='#333'" onmouseout="this.style.background='transparent'">📊 Relatorios</div><div onclick="abrirCaixa();fecharMenuFerramentas()" style="padding:12px 16px;cursor:pointer;color:#fff;border-bottom:1px solid #333" onmouseover="this.style.background='#333'" onmouseout="this.style.background='transparent'">💰 Caixa</div><div onclick="abrirReimpressao();fecharMenuFerramentas()" style="padding:12px 16px;cursor:pointer;color:#fff" onmouseover="this.style.background='#333'" onmouseout="this.style.background='transparent'">🗂 Reimprimir</div></div></div>
@@ -4853,5 +4854,82 @@ window._pdvOnlineCarregar = (() => {
 })();
 </script>
 <!-- ===== FIM MODULO PEDIDOS ONLINE ===== -->
+<!-- ===== TROCAR MESA ===== -->
+<style>
+.tm-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
+.tm-op{border:3px solid rgba(142,68,173,.35);border-radius:14px;padding:14px 6px;text-align:center;cursor:pointer;background:#fff;font-weight:700;color:#222;transition:all .2s}
+.tm-op:hover{border-color:#8e44ad;transform:translateY(-2px);box-shadow:0 8px 20px rgba(142,68,173,.3)}
+.tm-op .tm-ic{font-size:1.8em;margin-bottom:4px}
+.tm-op small{display:block;font-size:.72em;font-weight:600;color:#27ae60;margin-top:2px}
+.tm-op.ocup{opacity:.45;cursor:not-allowed;border-color:#ccc;background:#f3f3f3}
+.tm-op.ocup:hover{transform:none;box-shadow:none}
+.tm-op.ocup small{color:#b9770e}
+.tm-op.atual{border-color:var(--gold);background:rgba(243,156,18,.15);cursor:default;opacity:1}
+.tm-op.atual small{color:#b9770e}
+@media (max-width:500px){.tm-grid{grid-template-columns:repeat(2,1fr)}}
+</style>
+<div class="modal" id="modal-trocar-mesa">
+  <div class="mbox" style="max-width:520px">
+    <h3>🔀 Trocar de Mesa</h3>
+    <div id="tm-texto" style="color:#555;font-size:.92em"></div>
+    <div class="tm-grid" id="tm-grid"></div>
+    <div class="mbtns"><button class="btn btn-gray" onclick="fecharModal('modal-trocar-mesa')">Cancelar</button></div>
+  </div>
+</div>
+<script>
+(function(){
+  // Campos que sao do PEDIDO (vao junto pra mesa nova). "num" fica, porque e o numero da mesa.
+  function ehMesaNormal(i){ return typeof i === 'number' && i >= 0 && i < NUM_MESAS; }
+  function mesaLivre(m){ return m && !(m.itens || []).length && !(m.pagos || []).length; }
+  function atualizarBotao(){
+    var b = document.getElementById('btn-trocar-mesa'); if (!b) return;
+    var i = window.state ? state.mesaAtual : null;
+    b.style.display = (ehMesaNormal(i) && !window._clienteAtual) ? '' : 'none';
+  }
+  window.abrirTrocaMesa = function(){
+    var i = state.mesaAtual;
+    if (!ehMesaNormal(i)) { alert('Só dá pra trocar pedidos das Mesas 1 a ' + NUM_MESAS + '.'); return; }
+    var atual = state.mesas[i];
+    if (mesaLivre(atual)) { alert('A Mesa ' + atual.num + ' ainda não tem pedido. Não há nada pra trocar.'); return; }
+    document.getElementById('tm-texto').innerHTML = 'O pedido da <b>Mesa ' + atual.num + '</b> vai para a mesa que você tocar. Só mesas <b>livres</b> podem ser escolhidas.';
+    var html = '';
+    for (var k = 0; k < NUM_MESAS; k++) {
+      var m = state.mesas[k]; if (!m) continue;
+      if (k === i) { html += '<div class="tm-op atual"><div class="tm-ic">🟡</div>Mesa ' + m.num + '<small>Mesa atual</small></div>'; continue; }
+      var livre = mesaLivre(m);
+      html += livre
+        ? '<div class="tm-op" onclick="confirmarTrocaMesa(' + k + ')"><div class="tm-ic">🪑</div>Mesa ' + m.num + '<small>Livre</small></div>'
+        : '<div class="tm-op ocup" title="Mesa ocupada" onclick="alert(\'A Mesa ' + m.num + ' já tem pedido aberto. Escolha uma mesa livre.\')"><div class="tm-ic">🚫</div>Mesa ' + m.num + '<small>Ocupada</small></div>';
+    }
+    document.getElementById('tm-grid').innerHTML = html;
+    document.getElementById('modal-trocar-mesa').classList.add('show');
+  };
+  window.confirmarTrocaMesa = function(k){
+    var i = state.mesaAtual;
+    if (!ehMesaNormal(i) || !ehMesaNormal(k) || k === i) return;
+    var de = state.mesas[i], para = state.mesas[k];
+    if (!mesaLivre(para)) { alert('A Mesa ' + para.num + ' já tem pedido aberto. Escolha uma mesa livre.'); abrirTrocaMesa(); return; }
+    if (mesaLivre(de)) { fecharModal('modal-trocar-mesa'); return; }
+    if (!confirm('Trocar o pedido da Mesa ' + de.num + ' para a Mesa ' + para.num + '?')) return;
+    var novo = {}, vazio = { num: de.num, itens: [], pagos: [] };
+    Object.keys(de).forEach(function(c){ if (c !== 'num') novo[c] = de[c]; });
+    novo.num = para.num;
+    state.mesas[k] = novo;
+    state.mesas[i] = vazio;
+    salvarMesas();
+    fecharModal('modal-trocar-mesa');
+    abrirMesa(para.num);
+    renderMesas();
+  };
+  var _renderCartAnt = window.renderCart;
+  window.renderCart = function(){
+    var r = _renderCartAnt.apply(this, arguments);
+    try { atualizarBotao(); } catch(e){}
+    return r;
+  };
+  atualizarBotao();
+})();
+</script>
+<!-- ===== FIM TROCAR MESA ===== -->
 </body>
 </html>
