@@ -1414,7 +1414,7 @@ function registrarVendaMesa(mesa) {
   };
   var _desc = descontoMesa(mesa);
   if (_desc > 0) { venda.desconto = _desc; venda.subtotal = Math.round((totalGeral + _desc) * 100) / 100; }
-  if (mesa.viagem) { venda.rotulo = mesa.rotulo || 'PEDIDO VIAGEM'; venda.tipoPedido = 'viagem'; }   // pedido para viagem / levar
+  if (mesa.viagem) { venda.rotulo = 'PARA VIAGEM ' + mesa.viagem; venda.tipoPedido = 'viagem'; }   // pedido para viagem / levar
   state.vendas.push(venda);
   localStorage.setItem('opg_vendas_cj', JSON.stringify(state.vendas));
   // Envia venda para Firebase (candeia-jr -> pdv_vendas)
@@ -4959,7 +4959,7 @@ window._pdvOnlineCarregar = (() => {
       var c = ler()[ch];
       ms[ch] = (c && Array.isArray(c.itens)) ? c : { num: 'VIAGEM ' + k, itens: [], pagos: [] };
       if (!Array.isArray(ms[ch].pagos)) ms[ch].pagos = [];
-      ms[ch].viagem = k; ms[ch].num = 'VIAGEM ' + k;
+      ms[ch].viagem = k; ms[ch].num = 'VIAGEM ' + k; ms[ch].rotulo = 'PARA VIAGEM ' + k; delete ms[ch].nome;
     }
     return ms[ch];
   }
@@ -4987,19 +4987,12 @@ window._pdvOnlineCarregar = (() => {
     }
   }
   function rotular(c){
-    var txt = '🛍️ PEDIDO VIAGEM · ' + (c.nome || '');
-    document.getElementById('pdv-mesa-label').textContent = txt;
-    document.getElementById('cart-mesa-label').textContent = 'Viagem · ' + (c.nome || '');
+    document.getElementById('pdv-mesa-label').textContent = '🛍️ PARA VIAGEM ' + c.viagem + ' (levar)';
+    document.getElementById('cart-mesa-label').textContent = 'Viagem ' + c.viagem;
   }
   window.abrirViagem = function(k){
     var c = conta(k); if (!c) return;
-    if (!c.nome) {
-      var n = prompt('PEDIDO PARA VIAGEM ' + k + '\n\nNome do cliente:');
-      if (n == null) return;
-      n = String(n).trim().toUpperCase();
-      if (!n) { alert('Digite o nome do cliente.'); return; }
-      c.nome = n; c.rotulo = 'PEDIDO VIAGEM · ' + n;
-    }
+    c.rotulo = 'PARA VIAGEM ' + k;   // sem nome: so marca que o cliente vai levar
     state.mesaAtual = 'vg' + k;
     try { salvarViagens(); } catch(e){}
     state.pgto = 'dinheiro';
@@ -5011,16 +5004,6 @@ window._pdvOnlineCarregar = (() => {
     renderFiltros(); renderProds(); renderCart();
     if (window.selPgto) selPgto('dinheiro');
   };
-  // trocar o nome do cliente da viagem aberta (toque no titulo do PDV)
-  window.renomearViagem = function(){
-    var c = window.state && state.mesas[state.mesaAtual]; if (!c || !c.viagem) return;
-    var n = prompt('Nome do cliente (viagem):', c.nome || ''); if (n == null) return;
-    n = String(n).trim().toUpperCase(); if (!n) return;
-    c.nome = n; c.rotulo = 'PEDIDO VIAGEM · ' + n; salvarMesas(); rotular(c);
-  };
-  var lbl = document.getElementById('pdv-mesa-label');
-  if (lbl) lbl.addEventListener('click', function(){ var c = window.state && state.mesas[state.mesaAtual]; if (c && c.viagem) renomearViagem(); });
-
   // qualquer outra conta aberta tira o modo viagem
   ['abrirMesa', 'abrirConsumoProprio', 'abrirPedidoOnline'].forEach(function(f){
     var ant = window[f]; if (typeof ant !== 'function') return;
@@ -5031,7 +5014,7 @@ window._pdvOnlineCarregar = (() => {
   var _infoAnt = window.onlineInfoComanda;
   window.onlineInfoComanda = function(mesa){
     var r = _infoAnt ? _infoAnt(mesa) : '';
-    if (mesa && (mesa.viagem || /^PEDIDO VIAGEM/.test(mesa.rotulo || ''))) r = '<div class="rc-viagem">*** PARA VIAGEM / LEVAR ***</div>' + r;
+    if (mesa && (mesa.viagem || /VIAGEM/.test(mesa.rotulo || ''))) r = '<div class="rc-viagem">*** PARA VIAGEM / LEVAR ***</div>' + r;
     return r;
   };
 
@@ -5044,13 +5027,13 @@ window._pdvOnlineCarregar = (() => {
       var html = '';
       for (var k = 1; k <= QTD; k++) {
         var c = conta(k); if (!c) continue;
-        var aberto = !vazia(c) || !!c.nome;
+        var aberto = !vazia(c);
         var qtd = (c.itens || []).reduce(function(s, i){ return s + (Number(i.qty) || 1); }, 0);
         var pend = calcPendenteMesa(c);
         html += '<div class="mesa-card viagem' + (aberto ? ' viagem-aberto' : '') + '" onclick="abrirViagem(' + k + ')">' +
           (qtd > 0 ? '<div class="mesa-itens-badge">' + (Math.round(qtd * 100) / 100) + '</div>' : '') +
           '<div class="mesa-icon">🛍️</div>' +
-          '<div class="mesa-num">' + (c.nome ? 'Viagem · ' + esc(c.nome) : 'Viagem ' + k) + '</div>' +
+          '<div class="mesa-num">Viagem ' + k + '</div>' +
           '<div class="mesa-status">' + (aberto ? 'Para levar' : 'Livre') + '</div>' +
           (!vazia(c) ? '<div class="mesa-total">' + (pend > 0 ? 'Pendente: ' + brl(pend) : '✅ Paga') + '</div>' : '') +
           '</div>';
