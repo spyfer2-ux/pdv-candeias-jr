@@ -1599,7 +1599,7 @@ return '<div class="rc-lin"><div class="rc-it">' + i.qty + 'x ' + i.nome + addsR
     '<div class="recibo-print">' +
     '<div class="rc-center rc-big">' + ESTAB + '</div>' +
     '<div class="rc-center">COMPROVANTE DE VENDA</div>' +
-    '<div class="rc-lin"><span>' + (v.rotulo || 'Mesa ' + v.mesa) + ' - Pedido #' + v.id + '</span><span>' + new Date(v.data).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}) + '</span></div>' +
+    '<div class="rc-lin"><span>' + (v.rotulo || 'Mesa ' + v.mesa) + ((v.id && v.id !== '☁') ? ' - Pedido #' + v.id : '') + '</span><span>' + new Date(v.data).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}) + '</span></div>' +
     (v.clienteNome ? '<div>Cliente: ' + v.clienteNome + '</div>' : '') +
     (v.pedidoOnline && v.clienteTel ? '<div>Tel: ' + v.clienteTel + '</div>' : '') +
     (v.clienteEndereco ? '<div>Endereco: ' + v.clienteEndereco + '</div>' : '') +
@@ -1659,7 +1659,8 @@ function relNormalizarVendaNuvem(d) {
   }
   var data = d.data || (d.timestamp ? new Date(d.timestamp).toISOString() : null);
   return { id: d.id || '☁', data: data, mesa: d.mesa || '', estab: d.estab || '', pagamentos: pags,
-           todosItens: itens, totalGeral: Number(total) || 0, _nuvem: true };
+           todosItens: itens, totalGeral: Number(total) || 0, _nuvem: true,
+           rotulo: d.rotulo || '', origem: d.origem || '', desconto: Number(d.desconto) || 0, subtotal: Number(d.subtotal) || 0 };
 }
 
 function relTodasVendas() {
@@ -1775,9 +1776,9 @@ function relBuscarProduto() {
   var palavras = relSemAcento(campo.value).trim().split(/\s+/).filter(Boolean);
   if (!palavras.length) { res.innerHTML = ''; return; }
   var brl = function(n){ return 'R$ ' + (n || 0).toFixed(2).replace('.', ','); };
-  var prods = {}, vendasCom = 0, totQty = 0, totVal = 0;
+  var prods = {}, vendasCom = 0, totQty = 0, totVal = 0, comandas = [];
   (window._relFiltradas || []).forEach(function(v){
-    var achou = false;
+    var achou = false, achados = {};
     (v.todosItens || []).forEach(function(i){
       var nome = (i.fracaoDe && i.original && i.original.nome) ? i.original.nome : (i.nome || 'Item');
       var alvo = relSemAcento(nome + ' ' + (i.nome || ''));
@@ -1788,9 +1789,12 @@ function relBuscarProduto() {
       if (!prods[nome]) prods[nome] = { nome: nome, qty: 0, total: 0, vendas: {} };
       prods[nome].qty += q; prods[nome].total += val; prods[nome].vendas[v.data || v.id] = 1;
       totQty += q; totVal += val;
+      achados[nome] = (achados[nome] || 0) + q;
     });
-    if (achou) vendasCom++;
+    if (achou) { vendasCom++; comandas.push({ v: v, achados: achados }); }
   });
+  comandas.sort(function(a,b){ return new Date(b.v.data) - new Date(a.v.data); });   // mais recentes primeiro
+  window._relBuscaVendas = comandas.map(function(c){ return c.v; });
   var lista = Object.values(prods).sort(function(a,b){ return b.qty - a.qty; });
   if (!lista.length) { res.innerHTML = '<div style="padding:12px;color:#888;font-size:.9em">Nenhum produto vendido com "' + escAdm(campo.value.trim()) + '" neste período.</div>'; return; }
   var td = 'padding:7px 10px;border-bottom:1px solid #eee';
@@ -1803,7 +1807,54 @@ function relBuscarProduto() {
           return '<tr><td style="' + td + '">' + escAdm(p.nome) + '</td><td style="' + td + ';text-align:right;font-weight:700">' + (Math.round(p.qty * 100) / 100) + '</td><td style="' + td + ';text-align:right">' + Object.keys(p.vendas).length + '</td><td style="' + td + ';text-align:right;color:#27ae60;font-weight:700">' + brl(p.total) + '</td></tr>';
         }).join('') +
       '</tbody></table></div>' +
+      relListaComandasHTML(comandas, brl) +
     '</div>';
+}
+
+// Lista das comandas (vendas) em que o produto pesquisado aparece, com botao para abrir a comanda
+var REL_MAX_COMANDAS = 200;
+function relListaComandasHTML(comandas, brl) {
+  var mostrar = comandas.slice(0, REL_MAX_COMANDAS);
+  return '<div style="padding:10px 12px;background:#fdf1f0;border-top:1px solid rgba(192,57,43,.2);font-size:.9em"><b>🧾 Comandas onde foi vendido (' + comandas.length + ')</b> <span style="color:#888">· mais recentes primeiro</span></div>' +
+    '<div style="max-height:340px;overflow-y:auto">' +
+    mostrar.map(function(c, idx){
+      var v = c.v, d = new Date(v.data);
+      var quando = isNaN(d) ? '' : d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      var onde = v.rotulo || (v.mesa !== '' && v.mesa != null ? 'Mesa ' + v.mesa : 'Venda');
+      var ped = (v.id && v.id !== '☁') ? ' · #' + v.id : '';
+      var itens = Object.keys(c.achados).map(function(n){ return (Math.round(c.achados[n] * 100) / 100) + 'x ' + escAdm(n); }).join(', ');
+      return '<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid #eee;font-size:.88em">' +
+        '<div style="flex:1;min-width:0">' +
+          '<div style="font-weight:700">' + escAdm(onde) + ped + ' <span style="color:#888;font-weight:400">· ' + quando + '</span></div>' +
+          '<div style="color:#c0392b">' + itens + '</div>' +
+        '</div>' +
+        '<div style="text-align:right;white-space:nowrap">' +
+          '<div style="color:#27ae60;font-weight:700">' + brl(Number(v.totalGeral) || 0) + '</div>' +
+          '<button type="button" onclick="relVerComanda(' + idx + ')" style="margin-top:4px;background:#c0392b;color:#fff;border:none;border-radius:6px;padding:5px 10px;cursor:pointer;font-size:.85em">Ver comanda</button>' +
+        '</div>' +
+      '</div>';
+    }).join('') +
+    (comandas.length > REL_MAX_COMANDAS ? '<div style="padding:8px 12px;color:#888;font-size:.85em">Mostrando as ' + REL_MAX_COMANDAS + ' mais recentes. Escolha um período menor para ver as outras.</div>' : '') +
+    '</div>';
+}
+function relVerComanda(idx) {
+  var v = (window._relBuscaVendas || [])[idx];
+  if (!v) return;
+  var nomes = { dinheiro: 'Dinheiro', pix: 'PIX', debito: 'Débito', credito: 'Crédito' };
+  // copia "segura": vendas da nuvem podem vir sem alguns campos
+  var c = {
+    id: v.id, data: v.data, mesa: v.mesa, rotulo: v.rotulo, clienteNome: v.clienteNome, clienteTel: v.clienteTel,
+    clienteEndereco: v.clienteEndereco, pedidoOnline: v.pedidoOnline,
+    desconto: Number(v.desconto) || 0, subtotal: Number(v.subtotal) || 0, totalGeral: Number(v.totalGeral) || 0,
+    pagamentos: (v.pagamentos || []).map(function(p){
+      var m = p.pgto || p.metodo || p.tipo || '';
+      return { pgtoNome: p.pgtoNome || nomes[m] || m || 'Pagamento', valor: Number(p.valor) || 0, troco: Number(p.troco) || 0 };
+    }),
+    todosItens: (v.todosItens || []).map(function(i){
+      return { nome: i.nome || 'Item', preco: Number(i.preco) || 0, qty: Number(i.qty) || 1, obs: i.obs || '', adicionais: i.adicionais || [] };
+    })
+  };
+  mostrarRecibo(c);
 }
 
 // ----- Aba Personalizado: faturamento de qualquer dia, mesmo depois que o dia passou -----
