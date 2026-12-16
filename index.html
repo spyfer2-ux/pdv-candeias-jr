@@ -4075,7 +4075,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
       return ga - gb || (ga === 0 ? ea - eb2 : 0) || a.nome.localeCompare(b.nome);
     });
     if (!lista.length) return '<div style="padding:14px;color:#888">Nenhuma bebida encontrada.</div>';
-    var inp = ADM_INP + ';width:80px;font-size:1em;text-align:center';
+    var inp = ADM_INP + ';width:96px;font-size:1em;text-align:center';
     return lista.map(function(p){
       var id = String(p.id), q = est[id], c = d.cont[id];
       var ctrl = q != null, baixo = ctrl && q <= lim;
