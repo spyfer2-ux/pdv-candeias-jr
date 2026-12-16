@@ -3906,7 +3906,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
   // Estoque atual = contagem - vendas (deste aparelho e da nuvem) - consumo proprio feitos DEPOIS da contagem.
   // "Chegou compra" = nova contagem com (estoque atual + quantidade que chegou).
   // Bebida sem contagem = nao controlada. Fica salvo neste aparelho e com copia na nuvem.
-  var CATS_BEBIDA = ['Bebidas'];   // cervejas ficam de fora do controle
+  var CATS_BEBIDA = ['Bebidas'];   // cervejas, sucos e caldo de cana ficam de fora do controle
   var CH_EB = 'opg_estoque_bebidas_cj';
   var EB_COL = 'pdv_estoque_bebidas_candeiasjr', EB_DOC = 'contagens';
   var eb = { busca: '', soControladas: false, status: '' };
@@ -3919,7 +3919,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
       .catch(function(e){ console.warn('[bebidas] nuvem', e && (e.code || e.message)); });
   }
   function ebGravar(d){ if (gravarLS(CH_EB, d)) ebEnviar(d); }
-  function bebidas(){ return (state.produtos || []).filter(function(p){ return CATS_BEBIDA.indexOf(p.cat) >= 0 && !/^\s*suco/i.test(p.nome || ''); }); }   // sucos ficam de fora
+  function bebidas(){ return (state.produtos || []).filter(function(p){ return CATS_BEBIDA.indexOf(p.cat) >= 0 && !/^\s*suco/i.test(p.nome || '') && !/caldo\s*de\s*cana/i.test(p.nome || ''); }); }   // sucos e caldo de cana ficam de fora
   function ebIdDoItem(i, porNome){
     if (i && i.id != null && getProdById(Number(i.id))) return String(i.id);
     var n = (i && i.fracaoDe && i.original && i.original.nome) || (i && i.nome) || '';
