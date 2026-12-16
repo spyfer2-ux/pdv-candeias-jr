@@ -4057,6 +4057,11 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
         '<button class="btn btn-gray btn-sm" onclick="ebSalvarLimite()">Salvar aviso</button>' +
         '<label style="font-size:.9em"><input type="checkbox" onchange="ebSoControladas(this.checked)"' + (eb.soControladas ? ' checked' : '') + '> Só as controladas</label>' +
       '</div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;padding:10px 12px;background:#fdf2f0;border:1px solid #e6b0aa;border-radius:10px">' +
+        '<b style="color:#c0392b;font-size:.9em;flex:1 1 200px">🛒 Lista de compra: ' + ebEmFalta(estoqueBebidasAtual()).length + ' bebida(s) com ' + fmtQ(ebLimite()) + ' ou menos</b>' +
+        '<button class="btn btn-green btn-sm" onclick="ebPlanilhaCompra()">⬇️ Baixar planilha</button>' +
+        '<button class="btn btn-gray btn-sm" onclick="ebImprimirCompra()">🖨️ Imprimir lista</button>' +
+      '</div>' +
       '<input type="search" id="eb-busca" value="' + esc(eb.busca) + '" oninput="ebBuscar(this.value)" placeholder="🔎 Procurar bebida" autocomplete="off" style="width:100%;box-sizing:border-box;padding:10px 12px;font-size:1em;border:2px solid rgba(192,57,43,.3);border-radius:10px;margin-bottom:6px">' +
       '<div style="font-size:.8em;color:#888;margin-bottom:10px">' + esc(eb.status) + '</div>' +
       '<div id="eb-lista">' + ebListaHTML() + '</div>';
@@ -4126,6 +4131,35 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     if (!gravarLS(CH_EB, d)) return;
     ebDepoisDeSalvar('✅ Aviso de compra com ' + fmtQ(n) + ' ou menos');
   };
+  // ----- Lista de compra (bebidas com estoque no limite do aviso ou abaixo) -----
+  function ebListaCompra(){
+    var d = ebDados(), est = estoqueBebidasAtual();
+    return ebEmFalta(est).map(function(id){
+      var c = d.cont[id] || {};
+      return { id: id, nome: ebNome(id), est: est[id], contado: Number(c.qtd) || 0, data: c.data, saiu: r4((Number(c.qtd) || 0) - est[id]) };
+    });
+  }
+  window.ebPlanilhaCompra = function(){
+    var l = ebListaCompra(), agora = new Date();
+    if (!l.length) { alert('Nenhuma bebida com ' + fmtQ(ebLimite()) + ' ou menos no estoque. Nada para comprar agora.'); return; }
+    var L = [['LISTA DE COMPRA DE BEBIDAS - ' + NOME_LOJA], ['Gerada em ' + dataHora(agora.toISOString()) + ' - bebidas com ' + fmtQ(ebLimite()) + ' ou menos'], [],
+             ['Bebida', 'Estoque atual', 'Situação', 'Último total contado', 'Contado em', 'Saíram desde a contagem', 'Quantidade a comprar']];
+    l.forEach(function(b){ L.push([b.nome, fmtQ(b.est), b.est <= 0 ? 'ACABOU' : 'Estoque baixo', fmtQ(b.contado), dataHora(b.data), fmtQ(b.saiu), '']); });
+    L.push([]); L.push(['Total de bebidas para repor', l.length]);
+    baixarCSV('lista-compra-bebidas-' + ymd(agora) + '.csv', L);
+  };
+  window.ebImprimirCompra = function(){
+    var l = ebListaCompra();
+    if (!l.length) { alert('Nenhuma bebida com ' + fmtQ(ebLimite()) + ' ou menos no estoque. Nada para comprar agora.'); return; }
+    abrirPrint('Lista de compra de bebidas', '<div class="recibo-print">' +
+      '<div class="rc-center rc-big">' + esc(NOME_LOJA) + '</div>' +
+      '<div class="rc-center">LISTA DE COMPRA - BEBIDAS</div>' +
+      '<div class="rc-center" style="font-weight:400">Estoque com ' + fmtQ(ebLimite()) + ' ou menos</div><hr>' +
+      lin('<b>Bebida</b>', '<b>Tem</b>') +
+      l.map(function(b){ return lin(esc(b.nome), b.est <= 0 ? 'ACABOU' : fmtQ(b.est)) + '<div style="font-weight:400">Comprar: ________</div>'; }).join('') +
+      '<hr>' + lin('Bebidas para repor', l.length) + rodapePrint() + '</div>');
+  };
+
   // ao abrir o PDV: pega as contagens da nuvem e mostra o aviso
   setTimeout(function(){ ebAtualizarAlerta(); ebCarregarNuvem(function(){ ebAtualizarAlerta(); }); }, 1500);
 
