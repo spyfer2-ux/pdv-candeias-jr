@@ -1723,7 +1723,13 @@ function gerarRelatorios() {
       '<button type="button" class="tab" id="rel-dia-prox" onclick="relMudarDia(1)" title="Dia seguinte" aria-label="Dia seguinte">▶</button>' +
     '</div>' +
     '<div id="rel-nuvem-status" class="no-print" style="font-size:.8em;color:#888;margin:4px 0 10px"></div>' +
+    '<div class="no-print" style="margin:0 0 16px">' +
+      '<input type="search" id="rel-busca" oninput="relBuscarProduto()" autocomplete="off" placeholder="🔎 Pesquisar produto vendido (ex: carne, queijo, coca)" aria-label="Pesquisar produto vendido" ' +
+        'style="width:100%;box-sizing:border-box;padding:11px 14px;font-size:1em;border:2px solid rgba(192,57,43,.3);border-radius:10px;outline:none;font-family:inherit;background:#fff;color:#333">' +
+      '<div id="rel-busca-res"></div>' +
+    '</div>' +
     '<div id="rel-periodo-content">' + gerarRelConteudo(relTodasVendas()) + '</div>';
+  window._relFiltradas = relTodasVendas();
   el.innerHTML = html;
   relAtualizarMeses();
   relAtualizarStatus();
@@ -1747,6 +1753,8 @@ function filtrarRelPeriodo(periodo) {
   else if (/^m:\d{4}-\d{2}$/.test(periodo)) { var chave = periodo.slice(2); filtrada = vendas.filter(function(v){ var d = new Date(v.data); return !isNaN(d) && relChaveMes(d) === chave; }); }
   else if (relEhDia(periodo)) { var dia = periodo.slice(2); window._relDia = dia; filtrada = vendas.filter(function(v){ var d = new Date(v.data); return !isNaN(d) && relChaveDia(d) === dia; }); }
   else filtrada = vendas;
+  window._relFiltradas = filtrada;
+  relBuscarProduto();
   var cont = document.getElementById('rel-periodo-content');
   if (cont) cont.innerHTML = (relEhDia(periodo) ? '<h3 id="rel-dia-titulo" style="color:var(--red);margin:0 0 12px">' + relNomeDia(periodo.slice(2)) + '</h3>' : '') + gerarRelConteudo(filtrada);
   document.querySelectorAll('.rel-per-tab').forEach(function(el){
@@ -1756,6 +1764,46 @@ function filtrarRelPeriodo(periodo) {
   relAtualizarMeses();
   relAtualizarDia(window._relDia !== diaAntes);
   relAtualizarStatus();
+}
+
+// ----- Pesquisa de produto vendido (no periodo escolhido nas abas acima) -----
+window._relFiltradas = [];
+function relSemAcento(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+function relBuscarProduto() {
+  var campo = document.getElementById('rel-busca'), res = document.getElementById('rel-busca-res');
+  if (!campo || !res) return;
+  var palavras = relSemAcento(campo.value).trim().split(/\s+/).filter(Boolean);
+  if (!palavras.length) { res.innerHTML = ''; return; }
+  var brl = function(n){ return 'R$ ' + (n || 0).toFixed(2).replace('.', ','); };
+  var prods = {}, vendasCom = 0, totQty = 0, totVal = 0;
+  (window._relFiltradas || []).forEach(function(v){
+    var achou = false;
+    (v.todosItens || []).forEach(function(i){
+      var nome = (i.fracaoDe && i.original && i.original.nome) ? i.original.nome : (i.nome || 'Item');
+      var alvo = relSemAcento(nome + ' ' + (i.nome || ''));
+      if (!palavras.every(function(p){ return alvo.indexOf(p) >= 0; })) return;
+      achou = true;
+      var q = i.fracaoDe ? (i.fracaoPeso || 1 / i.fracaoDe) * ((i.original && i.original.qty) || 1) : (Number(i.qty) || 0);
+      var val = (Number(i.preco) || 0) * (Number(i.qty) || 0);
+      if (!prods[nome]) prods[nome] = { nome: nome, qty: 0, total: 0, vendas: {} };
+      prods[nome].qty += q; prods[nome].total += val; prods[nome].vendas[v.data || v.id] = 1;
+      totQty += q; totVal += val;
+    });
+    if (achou) vendasCom++;
+  });
+  var lista = Object.values(prods).sort(function(a,b){ return b.qty - a.qty; });
+  if (!lista.length) { res.innerHTML = '<div style="padding:12px;color:#888;font-size:.9em">Nenhum produto vendido com "' + escAdm(campo.value.trim()) + '" neste período.</div>'; return; }
+  var td = 'padding:7px 10px;border-bottom:1px solid #eee';
+  res.innerHTML =
+    '<div style="background:#fff;border:1px solid rgba(192,57,43,.2);border-radius:10px;margin-top:8px;overflow:hidden">' +
+      '<div style="padding:10px 12px;background:#fdf1f0;font-size:.9em"><b>' + (Math.round(totQty * 100) / 100) + '</b> unidade(s) · <b>' + brl(totVal) + '</b> · em <b>' + vendasCom + '</b> venda(s) no período</div>' +
+      '<div style="max-height:260px;overflow-y:auto"><table style="width:100%;border-collapse:collapse;font-size:.88em">' +
+        '<thead><tr style="background:#f5f5f5"><th style="' + td + ';text-align:left">Produto</th><th style="' + td + ';text-align:right">Qtd</th><th style="' + td + ';text-align:right">Vendas</th><th style="' + td + ';text-align:right">Total</th></tr></thead><tbody>' +
+        lista.map(function(p){
+          return '<tr><td style="' + td + '">' + escAdm(p.nome) + '</td><td style="' + td + ';text-align:right;font-weight:700">' + (Math.round(p.qty * 100) / 100) + '</td><td style="' + td + ';text-align:right">' + Object.keys(p.vendas).length + '</td><td style="' + td + ';text-align:right;color:#27ae60;font-weight:700">' + brl(p.total) + '</td></tr>';
+        }).join('') +
+      '</tbody></table></div>' +
+    '</div>';
 }
 
 // ----- Aba Personalizado: faturamento de qualquer dia, mesmo depois que o dia passou -----
