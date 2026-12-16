@@ -424,6 +424,7 @@ table tr:hover td{background:rgba(192,57,43,.06)}
       <button class="tab" data-tab="prods" onclick="showAdminTab('prods')">🛒 Produtos</button>
       <button class="tab" data-tab="consumo" onclick="showAdminTab('consumo')">🍽️ Consumo Próprio</button>
       <button class="tab" data-tab="freezer" onclick="showAdminTab('freezer')">🧊 Freezer / Geladeira</button>
+      <button class="tab" data-tab="bebidas" onclick="showAdminTab('bebidas')">🥤 Estoque Bebidas</button>
       <button class="tab" data-tab="mauro" onclick="showAdminTab('mauro')">🏠 Contas do Mauro</button>
       <button class="tab" data-tab="online" onclick="showAdminTab('online')">📲 Pedidos Online</button>
       <button class="tab" onclick="abrirCobrancas()">💳 Cobranças em Aberto</button>
@@ -434,6 +435,7 @@ table tr:hover td{background:rgba(192,57,43,.06)}
     <div id="admin-prods" style="display:none"></div>
     <div id="admin-consumo" style="display:none"></div>
     <div id="admin-freezer" style="display:none"></div>
+    <div id="admin-bebidas" style="display:none"></div>
     <div id="admin-mauro" style="display:none"></div>
     <div id="admin-online" style="display:none"></div>
   </div>
@@ -1619,7 +1621,7 @@ function abrirModal(id) { document.getElementById(id).classList.add('show'); }
 function fecharModal(id) { document.getElementById(id).classList.remove('show'); }
 
 // ======= ADMIN TABS =======
-var ADMIN_ABAS = ['rel','hist','prods','consumo','freezer','mauro','online'];
+var ADMIN_ABAS = ['rel','hist','prods','consumo','freezer','bebidas','mauro','online'];
 function showAdminTab(tab) {
   ADMIN_ABAS.forEach(function(t){
     var el = document.getElementById('admin-' + t);
@@ -1633,6 +1635,7 @@ function showAdminTab(tab) {
   if (tab === 'prods') gerarProdutosAdmin();
   if (tab === 'consumo' && window.gerarRelConsumo) gerarRelConsumo();
   if (tab === 'freezer' && window.gerarRelFreezer) gerarRelFreezer();
+  if (tab === 'bebidas' && window.gerarRelBebidas) gerarRelBebidas();
   if (tab === 'mauro' && window.gerarContasMauro) gerarContasMauro();
   if (tab === 'online' && window.gerarAdminOnline) gerarAdminOnline();
 }
@@ -3898,6 +3901,234 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
   function caixaObrigatorio(){
     try { var c = getCaixaAtual(); return !(c && c.status === 'aberto' && _caixaDia(new Date(c.abertura)) === _caixaDia()); } catch(e){ return false; }
   }
+  /* ================= ESTOQUE DE BEBIDAS ================= */
+  // Para cada bebida controlada guarda a ultima CONTAGEM ("tenho agora": qtd + data/hora).
+  // Estoque atual = contagem - vendas (deste aparelho e da nuvem) - consumo proprio feitos DEPOIS da contagem.
+  // "Chegou compra" = nova contagem com (estoque atual + quantidade que chegou).
+  // Bebida sem contagem = nao controlada. Fica salvo neste aparelho e com copia na nuvem.
+  var CATS_BEBIDA = ['Bebidas', 'Cervejas'];
+  var CH_EB = 'opg_estoque_bebidas_cj';
+  var EB_COL = 'pdv_estoque_bebidas_candeiasjr', EB_DOC = 'contagens';
+  var eb = { busca: '', soControladas: false, status: '' };
+  function ebDados(){ var d = lerLS(CH_EB, {}); if (!d.cont) d.cont = {}; if (!(Number(d.limite) >= 0)) d.limite = 10; return d; }
+  function ebLimite(){ return Number(ebDados().limite); }
+  function ebFb(){ var f = window._pdvFirestore; return (f && f.db && f.setDoc && f.doc && f.getDocs) ? f : null; }
+  function ebEnviar(d){
+    var f = ebFb(); if (!f) return;
+    f.setDoc(f.doc(f.db, EB_COL, EB_DOC), { cont: d.cont, limite: d.limite, limiteData: d.limiteData || '', atualizado: new Date().toISOString() })
+      .catch(function(e){ console.warn('[bebidas] nuvem', e && (e.code || e.message)); });
+  }
+  function ebGravar(d){ if (gravarLS(CH_EB, d)) ebEnviar(d); }
+  function bebidas(){ return (state.produtos || []).filter(function(p){ return CATS_BEBIDA.indexOf(p.cat) >= 0; }); }
+  function ebIdDoItem(i, porNome){
+    if (i && i.id != null && getProdById(Number(i.id))) return String(i.id);
+    var n = (i && i.fracaoDe && i.original && i.original.nome) || (i && i.nome) || '';
+    return porNome[n] || null;
+  }
+  // quanto saiu de cada bebida controlada depois da sua contagem: { id: qtd }
+  function ebSaidas(cont){
+    var ids = Object.keys(cont).filter(function(id){ return cont[id] && cont[id].qtd != null; });
+    var out = {}; if (!ids.length) return out;
+    var desde = {}, maisAntiga = null, porNome = {};
+    ids.forEach(function(id){ var t = new Date(cont[id].data).getTime() || 0; desde[id] = t; if (maisAntiga === null || t < maisAntiga) maisAntiga = t; });
+    bebidas().forEach(function(p){ porNome[p.nome] = String(p.id); });
+    function somar(lista, getItens){
+      lista.forEach(function(r){
+        var t = new Date(r.data).getTime(); if (!(t > maisAntiga)) return;
+        (getItens(r) || []).forEach(function(i){
+          var id = ebIdDoItem(i, porNome); if (!id || desde[id] == null || !(t > desde[id])) return;
+          out[id] = r4((out[id] || 0) + qtdUnid(i));
+        });
+      });
+    }
+    somar(typeof relTodasVendas === 'function' ? relTodasVendas() : (state.vendas || []), function(v){ return v.todosItens; });
+    somar(arqConsumo.todos(), function(c){ return c.itens; });
+    return out;
+  }
+  // { id: estoque atual } so das bebidas controladas
+  window.estoqueBebidasAtual = function(){
+    var d = ebDados(), sai = ebSaidas(d.cont), est = {};
+    Object.keys(d.cont).forEach(function(id){ var c = d.cont[id]; if (c && c.qtd != null) est[id] = r4((Number(c.qtd) || 0) - (sai[id] || 0)); });
+    return est;
+  };
+  function ebNome(id){ var p = getProdById(Number(id)); return p ? p.nome : ('Bebida #' + id); }
+  function ebEmFalta(est){
+    var lim = ebLimite();
+    return Object.keys(est).filter(function(id){ return est[id] <= lim; })
+      .sort(function(a, b){ return est[a] - est[b]; });
+  }
+  // faixa de aviso na tela inicial (mesas)
+  window.ebAtualizarAlerta = function(){
+    try {
+      var grid = document.getElementById('mesas-grid'); if (!grid) return;
+      var el = document.getElementById('eb-alerta');
+      if (!el) { el = document.createElement('div'); el.id = 'eb-alerta'; el.className = 'no-print'; grid.parentNode.insertBefore(el, grid); }
+      var est = estoqueBebidasAtual(), falta = ebEmFalta(est);
+      if (!falta.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
+      el.style.cssText = 'display:block;background:#fdecea;border:2px solid #c0392b;color:#922b21;border-radius:12px;padding:10px 14px;margin:0 auto 14px;max-width:1100px;font-size:.92em;line-height:1.5';
+      el.innerHTML = '<b>⚠️ Fazer nova compra de bebidas</b> (estoque em ' + fmtQ(ebLimite()) + ' ou menos):<br>' +
+        falta.map(function(id){ var q = est[id]; return '<span style="display:inline-block;margin:2px 10px 2px 0"><b>' + esc(ebNome(id)) + '</b>: ' + (q <= 0 ? '<b>ACABOU</b>' + (q < 0 ? ' (' + fmtQ(q) + ')' : '') : 'restam ' + fmtQ(q)) + '</span>'; }).join('');
+    } catch(e){ console.warn('[bebidas] alerta', e); }
+  };
+  function ebToast(msg){
+    var velho = document.getElementById('eb-toast'); if (velho) velho.remove();
+    var t = document.createElement('div'); t.id = 'eb-toast';
+    t.style.cssText = 'position:fixed;left:50%;top:18px;transform:translateX(-50%);background:#c0392b;color:#fff;padding:14px 22px;border-radius:12px;font-weight:700;z-index:100002;box-shadow:0 8px 25px rgba(0,0,0,.35);max-width:92vw;text-align:center;cursor:pointer;line-height:1.45';
+    t.innerHTML = msg; t.title = 'Toque para fechar'; t.onclick = function(){ t.remove(); };
+    document.body.appendChild(t);
+    setTimeout(function(){ if (t.parentNode) t.remove(); }, 9000);
+  }
+  // baixa automatica: depois de cada venda (e consumo proprio) confere as bebidas que sairam
+  function ebConferirItens(itens){
+    try {
+      var d = ebDados(), porNome = {}, ids = {};
+      bebidas().forEach(function(p){ porNome[p.nome] = String(p.id); });
+      (itens || []).forEach(function(i){ var id = ebIdDoItem(i, porNome); if (id && d.cont[id] && d.cont[id].qtd != null) ids[id] = 1; });
+      var est = estoqueBebidasAtual(), lim = ebLimite();
+      var baixas = Object.keys(ids).filter(function(id){ return est[id] <= lim; });
+      if (baixas.length) ebToast('⚠️ Estoque baixo, fazer nova compra:<br>' + baixas.map(function(id){ return esc(ebNome(id)) + ' — ' + (est[id] <= 0 ? 'ACABOU' : 'restam ' + fmtQ(est[id])); }).join('<br>'));
+      ebAtualizarAlerta();
+    } catch(e){ console.warn('[bebidas] baixa', e); }
+  }
+  var _regVendaEb = window.registrarVendaMesa;
+  window.registrarVendaMesa = function(){
+    var v = _regVendaEb.apply(this, arguments);
+    if (v && v.todosItens) ebConferirItens(v.todosItens);
+    return v;
+  };
+  var _regConsumoEb = window.registrarConsumoProprio;
+  if (_regConsumoEb) window.registrarConsumoProprio = function(){
+    var c = state.mesas && state.mesas.cp, itens = c ? JSON.parse(JSON.stringify(c.itens || [])) : [];
+    var r = _regConsumoEb.apply(this, arguments);
+    if (itens.length) setTimeout(function(){ ebConferirItens(itens); }, 0);
+    return r;
+  };
+  var _renderMesasEb = window.renderMesas;
+  window.renderMesas = function(){ var r = _renderMesasEb.apply(this, arguments); ebAtualizarAlerta(); return r; };
+
+  // junta a contagem da nuvem com a deste aparelho (vale a mais recente de cada bebida)
+  function ebMesclar(nuvem){
+    var d = ebDados(), mudou = false;
+    Object.keys((nuvem && nuvem.cont) || {}).forEach(function(id){
+      var n = nuvem.cont[id], l = d.cont[id];
+      if (n && (!l || new Date(n.data) > new Date(l.data))) { d.cont[id] = n; mudou = true; }
+    });
+    if (nuvem && nuvem.limiteData && (!d.limiteData || new Date(nuvem.limiteData) > new Date(d.limiteData))) { d.limite = nuvem.limite; d.limiteData = nuvem.limiteData; mudou = true; }
+    if (mudou) gravarLS(CH_EB, d);
+    return d;
+  }
+  function ebCarregarNuvem(cb, comVendas){
+    var tent = 0;
+    (function esperar(){
+      var f = ebFb();
+      if (!f) { if (++tent < 20) return setTimeout(esperar, 300); eb.status = '💾 Sem conexão com a nuvem: usando o que está salvo neste aparelho.'; return cb(); }
+      var p1 = f.getDocs(f.collection(f.db, EB_COL)).then(function(snap){
+        var nuvem = null; snap.forEach(function(doc){ if (doc.id === EB_DOC) nuvem = doc.data(); });
+        var d = ebMesclar(nuvem);
+        ebEnviar(d);
+        return true;
+      }).catch(function(e){ console.warn('[bebidas] leitura', e); return false; });
+      var p2 = (!comVendas || window._relVendasNuvem) ? Promise.resolve() : f.getDocs(f.collection(f.db, 'pdv_vendas_candeiasjr')).then(function(snap){
+        var lista = []; snap.forEach(function(doc){ lista.push(relNormalizarVendaNuvem(doc.data() || {})); });
+        window._relVendasNuvem = lista;
+      }).catch(function(){});
+      Promise.all([p1, p2]).then(function(r){
+        eb.status = r[0] ? '☁️ Estoque sincronizado com a nuvem (vendas do caixa e dos outros aparelhos já descontadas).' : '💾 A nuvem não liberou o estoque de bebidas: salvo só neste aparelho.';
+        cb();
+      });
+    })();
+  }
+
+  window.gerarRelBebidas = function(){
+    var el = document.getElementById('admin-bebidas'); if (!el) return;
+    if (!eb.status) eb.status = '☁️ Conferindo a nuvem...';
+    ebRender();
+    ebCarregarNuvem(function(){ ebRender(); ebAtualizarAlerta(); }, true);
+    if (arqConsumo.nuvem === null) arqConsumo.carregar(function(){});
+  };
+  function ebRender(){
+    var el = document.getElementById('admin-bebidas'); if (!el) return;
+    var foco = document.activeElement && document.activeElement.id === 'eb-busca';
+    el.innerHTML =
+      '<div class="cp-topo"><h3 style="color:var(--red);margin:0">🥤 Estoque de Bebidas</h3></div>' +
+      '<div style="font-size:.85em;color:#666;margin:6px 0 10px;line-height:1.5">Digite em <b>Tenho agora</b> o total que você tem de cada bebida e toque em <b>Salvar</b>. A partir daí, cada venda (e consumo próprio) desconta sozinha. Quando chegar compra, use <b>Chegou</b> para somar. Bebida em branco não é controlada.</div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px">' +
+        '<label style="font-size:.9em">Avisar nova compra com <input type="number" id="eb-limite" min="0" step="1" value="' + ebLimite() + '" style="' + ADM_INP + ';width:70px"> ou menos</label>' +
+        '<button class="btn btn-gray btn-sm" onclick="ebSalvarLimite()">Salvar aviso</button>' +
+        '<label style="font-size:.9em"><input type="checkbox" onchange="ebSoControladas(this.checked)"' + (eb.soControladas ? ' checked' : '') + '> Só as controladas</label>' +
+      '</div>' +
+      '<input type="search" id="eb-busca" value="' + esc(eb.busca) + '" oninput="ebBuscar(this.value)" placeholder="🔎 Procurar bebida" autocomplete="off" style="width:100%;box-sizing:border-box;padding:10px 12px;font-size:1em;border:2px solid rgba(192,57,43,.3);border-radius:10px;margin-bottom:6px">' +
+      '<div style="font-size:.8em;color:#888;margin-bottom:10px">' + esc(eb.status) + '</div>' +
+      '<div id="eb-lista">' + ebListaHTML() + '</div>';
+    if (foco) { var b = document.getElementById('eb-busca'); b.focus(); b.setSelectionRange(b.value.length, b.value.length); }
+  }
+  function ebListaHTML(){
+    var d = ebDados(), est = estoqueBebidasAtual(), lim = ebLimite();
+    var palavras = eb.busca.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/\s+/).filter(Boolean);
+    var lista = bebidas().filter(function(p){
+      var id = String(p.id), alvo = p.nome.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      if (eb.soControladas && est[id] == null) return false;
+      return palavras.every(function(w){ return alvo.indexOf(w) >= 0; });
+    }).sort(function(a, b){
+      var ea = est[a.id], eb2 = est[b.id];
+      var ga = ea == null ? 2 : (ea <= lim ? 0 : 1), gb = eb2 == null ? 2 : (eb2 <= lim ? 0 : 1);
+      return ga - gb || (ga === 0 ? ea - eb2 : 0) || a.nome.localeCompare(b.nome);
+    });
+    if (!lista.length) return '<div style="padding:14px;color:#888">Nenhuma bebida encontrada.</div>';
+    var inp = ADM_INP + ';width:80px;font-size:1em;text-align:center';
+    return lista.map(function(p){
+      var id = String(p.id), q = est[id], c = d.cont[id];
+      var ctrl = q != null, baixo = ctrl && q <= lim;
+      var cor = !ctrl ? '#aaa' : (q <= 0 ? '#c0392b' : (baixo ? '#e67e22' : '#27ae60'));
+      var saiu = ctrl ? r4((Number(c.qtd) || 0) - q) : 0;
+      return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 12px;border:1px solid ' + (baixo ? '#e6b0aa' : '#eee') + ';background:' + (baixo ? '#fdf2f0' : '#fff') + ';border-radius:10px;margin-bottom:8px">' +
+        '<div style="flex:1 1 180px;min-width:0">' +
+          '<div style="font-weight:700">' + esc(p.nome) + (p.ativo === false ? ' <span style="color:#aaa;font-weight:400">(inativo)</span>' : '') + '</div>' +
+          '<div style="font-size:.78em;color:#888">' + (ctrl ? 'Contado em ' + dataHora(c.data) + ': ' + fmtQ(c.qtd) + ' · saíram ' + fmtQ(saiu) : 'Não controlada') + '</div>' +
+          (baixo ? '<div style="font-size:.8em;color:#c0392b;font-weight:700">⚠️ ' + (q <= 0 ? 'Acabou! ' : '') + 'Fazer nova compra</div>' : '') +
+        '</div>' +
+        '<div style="text-align:center;min-width:64px"><div style="font-size:.7em;color:#888;text-transform:uppercase">Estoque</div><div style="font-size:1.5em;font-weight:800;color:' + cor + '">' + (ctrl ? fmtQ(q) : '—') + '</div></div>' +
+        '<div style="display:flex;align-items:center;gap:6px"><input type="number" inputmode="numeric" min="0" step="1" id="eb-tenho-' + id + '" placeholder="Tenho" title="Tenho agora (total)" style="' + inp + '"><button class="btn btn-green btn-sm" onclick="ebSalvarTotal(\'' + id + '\')">Salvar</button></div>' +
+        (ctrl ? '<div style="display:flex;align-items:center;gap:6px"><input type="number" inputmode="numeric" min="1" step="1" id="eb-chegou-' + id + '" placeholder="Chegou" title="Quantidade que chegou" style="' + inp + '"><button class="btn btn-blue btn-sm" onclick="ebChegou(\'' + id + '\')">+ Somar</button>' +
+          '<button class="btn btn-gray btn-sm" title="Parar de controlar" onclick="ebParar(\'' + id + '\')">✖</button></div>' : '') +
+      '</div>';
+    }).join('');
+  }
+  function ebNum(id){ var el = document.getElementById(id); var n = el ? lerValor(el.value) : NaN; return n; }
+  function ebDepoisDeSalvar(msg){ ebEnviar(ebDados()); ebRender(); ebAtualizarAlerta(); aviso(msg); }
+  window.ebBuscar = function(v){ eb.busca = v || ''; var l = document.getElementById('eb-lista'); if (l) l.innerHTML = ebListaHTML(); };
+  window.ebSoControladas = function(on){ eb.soControladas = !!on; var l = document.getElementById('eb-lista'); if (l) l.innerHTML = ebListaHTML(); };
+  window.ebSalvarTotal = function(id){
+    var n = ebNum('eb-tenho-' + id);
+    if (isNaN(n) || n < 0) { alert('Digite quantas unidades de ' + ebNome(id) + ' você tem agora.'); return; }
+    var d = ebDados(); d.cont[id] = { qtd: n, data: new Date().toISOString() };
+    if (!gravarLS(CH_EB, d)) return;
+    ebDepoisDeSalvar('✅ ' + ebNome(id) + ': estoque agora é ' + fmtQ(n));
+  };
+  window.ebChegou = function(id){
+    var n = ebNum('eb-chegou-' + id);
+    if (isNaN(n) || n <= 0) { alert('Digite quantas unidades de ' + ebNome(id) + ' chegaram.'); return; }
+    var atual = estoqueBebidasAtual()[id] || 0, novo = r4(Math.max(0, atual) + n);
+    var d = ebDados(); d.cont[id] = { qtd: novo, data: new Date().toISOString() };
+    if (!gravarLS(CH_EB, d)) return;
+    ebDepoisDeSalvar('✅ ' + ebNome(id) + ': +' + fmtQ(n) + ' → estoque ' + fmtQ(novo));
+  };
+  window.ebParar = function(id){
+    if (!confirm('Parar de controlar o estoque de ' + ebNome(id) + '?')) return;
+    var d = ebDados(); d.cont[id] = { qtd: null, data: new Date().toISOString() };
+    if (!gravarLS(CH_EB, d)) return;
+    ebDepoisDeSalvar(ebNome(id) + ' não é mais controlada');
+  };
+  window.ebSalvarLimite = function(){
+    var n = ebNum('eb-limite');
+    if (isNaN(n) || n < 0) { alert('Digite com quantas unidades quer o aviso (ex.: 10).'); return; }
+    var d = ebDados(); d.limite = n; d.limiteData = new Date().toISOString();
+    if (!gravarLS(CH_EB, d)) return;
+    ebDepoisDeSalvar('✅ Aviso de compra com ' + fmtQ(n) + ' ou menos');
+  };
+  // ao abrir o PDV: pega as contagens da nuvem e mostra o aviso
+  setTimeout(function(){ ebAtualizarAlerta(); ebCarregarNuvem(function(){ ebAtualizarAlerta(); }); }, 1500);
+
   document.addEventListener('keydown', function(e){
     if (e.key !== 'Escape' && e.key !== 'Esc') return;
     var calc = document.getElementById('calc-flutuante'); if (calc) { calc.remove(); return; }
