@@ -325,6 +325,7 @@ table tr:hover td{background:rgba(192,57,43,.06)}
     <div id="hdr-relogio" style="color:#ffcccc;font-size:.85em;font-weight:600"></div>
     <div class="hdr-btns">
       <button class="btn btn-blue btn-sm" onclick="abrirFreezer()">🧊 FREEZER</button>
+      <button class="btn btn-sm" style="background:linear-gradient(135deg,#e67e22,#d35400);color:#fff" onclick="abrirBaixaDelivery()">🛵 BAIXA DELIVERY</button>
       <button class="btn btn-gray btn-sm" onclick="irAdmin()">⚙️ Gerencial</button>
     </div>
   </div>
@@ -3943,6 +3944,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     }
     somar(typeof relTodasVendas === 'function' ? relTodasVendas() : (state.vendas || []), function(v){ return v.todosItens; });
     somar(arqConsumo.todos(), function(c){ return c.itens; });
+    somar(ebdAtivas(), function(b){ return Object.keys(b.itens || {}).map(function(id){ return { id: Number(id), qty: Number(b.itens[id]) || 0 }; }); });
     return out;
   }
   // { id: estoque atual } so das bebidas controladas
@@ -4023,9 +4025,10 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
       var f = ebFb();
       if (!f) { if (++tent < 20) return setTimeout(esperar, 300); eb.status = '💾 Sem conexão com a nuvem: usando o que está salvo neste aparelho.'; return cb(); }
       var p1 = f.getDocs(f.collection(f.db, EB_COL)).then(function(snap){
-        var nuvem = null; snap.forEach(function(doc){ if (doc.id === EB_DOC) nuvem = doc.data(); });
+        var nuvem = null, nuvemDel = null; snap.forEach(function(doc){ if (doc.id === EB_DOC) nuvem = doc.data(); if (doc.id === EBD_DOC) nuvemDel = doc.data(); });
         var d = ebMesclar(nuvem);
         ebEnviar(d);
+        ebdMesclar(nuvemDel);
         return true;
       }).catch(function(e){ console.warn('[bebidas] leitura', e); return false; });
       var p2 = (!comVendas || window._relVendasNuvem) ? Promise.resolve() : f.getDocs(f.collection(f.db, 'pdv_vendas_candeiasjr')).then(function(snap){
@@ -4051,7 +4054,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     var foco = document.activeElement && document.activeElement.id === 'eb-busca';
     el.innerHTML =
       '<div class="cp-topo"><h3 style="color:var(--red);margin:0">🥤 Estoque de Bebidas</h3></div>' +
-      '<div style="font-size:.85em;color:#666;margin:6px 0 10px;line-height:1.5">Digite em <b>Tenho agora</b> o total que você tem de cada bebida e toque em <b>Salvar</b>. A partir daí, cada venda (e consumo próprio) desconta sozinha. Quando chegar compra, use <b>Chegou</b> para somar. Bebida em branco não é controlada.</div>' +
+      '<div style="font-size:.85em;color:#666;margin:6px 0 10px;line-height:1.5">Digite em <b>Tenho agora</b> o total que você tem de cada bebida e toque em <b>Salvar</b>. A partir daí, cada venda (e consumo próprio) desconta sozinha. As bebidas que saem na <b>Keeta, 99Food e iFood</b> você lança no botão <b>🛵 Baixa Delivery</b> (tela das mesas). Quando chegar compra, use <b>Chegou</b> para somar. Bebida em branco não é controlada.</div>' +
       '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px">' +
         '<label style="font-size:.9em">Avisar nova compra com <input type="number" id="eb-limite" min="0" step="1" value="' + ebLimite() + '" style="' + ADM_INP + ';width:70px"> ou menos</label>' +
         '<button class="btn btn-gray btn-sm" onclick="ebSalvarLimite()">Salvar aviso</button>' +
@@ -4061,6 +4064,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
         '<b style="color:#c0392b;font-size:.9em;flex:1 1 200px">🛒 Lista de compra: ' + ebEmFalta(estoqueBebidasAtual()).length + ' bebida(s) com ' + fmtQ(ebLimite()) + ' ou menos</b>' +
         '<button class="btn btn-green btn-sm" onclick="ebPlanilhaCompra()">⬇️ Baixar planilha</button>' +
         '<button class="btn btn-gray btn-sm" onclick="ebImprimirCompra()">🖨️ Imprimir lista</button>' +
+        '<button class="btn btn-sm" style="background:#e67e22;color:#fff" onclick="abrirBaixaDelivery()">🛵 Baixa Delivery</button>' +
       '</div>' +
       '<input type="search" id="eb-busca" value="' + esc(eb.busca) + '" oninput="ebBuscar(this.value)" placeholder="🔎 Procurar bebida" autocomplete="off" style="width:100%;box-sizing:border-box;padding:10px 12px;font-size:1em;border:2px solid rgba(192,57,43,.3);border-radius:10px;margin-bottom:6px">' +
       '<div style="font-size:.8em;color:#888;margin-bottom:10px">' + esc(eb.status) + '</div>' +
@@ -4160,11 +4164,158 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
       '<hr>' + lin('Bebidas para repor', l.length) + rodapePrint() + '</div>');
   };
 
+  /* ================= BAIXA DELIVERY (Keeta / 99Food / iFood) ================= */
+  // Bebidas vendidas nos apps de delivery: so descontam do estoque, NAO entram no faturamento do caixa.
+  // Cada lancamento: { id, data, canal, itens: { prodId: qtd }, del }. Fica neste aparelho e na nuvem (doc 'delivery').
+  var CH_EBD = 'opg_baixa_delivery_cj', EBD_DOC = 'delivery', EBD_DIAS = 150;
+  var EBD_CANAIS = [
+    { id: 'keeta', nome: 'Keeta', cor: '#f1c40f', txt: '#222' },
+    { id: '99food', nome: '99Food', cor: '#ff7a00', txt: '#fff' },
+    { id: 'ifood', nome: 'iFood', cor: '#ea1d2c', txt: '#fff' }
+  ];
+  var ebd = { canal: 'keeta', qtd: {}, busca: '' };
+  function ebdCanalNome(id){ for (var i = 0; i < EBD_CANAIS.length; i++) if (EBD_CANAIS[i].id === id) return EBD_CANAIS[i].nome; return id; }
+  function ebdLista(){ var l = lerLS(CH_EBD, []); return Array.isArray(l) ? l : []; }
+  function ebdAtivas(){ return ebdLista().filter(function(b){ return b && !b.del; }); }
+  function ebdLimpar(l){ var lim = Date.now() - EBD_DIAS * 864e5; return l.filter(function(b){ return b && (new Date(b.data).getTime() || 0) > lim; }); }
+  function ebdEnviar(l){
+    var f = ebFb(); if (!f) return;
+    f.setDoc(f.doc(f.db, EB_COL, EBD_DOC), { lista: l, atualizado: new Date().toISOString() })
+      .catch(function(e){ console.warn('[baixa delivery] nuvem', e && (e.code || e.message)); });
+  }
+  function ebdGravar(l){ l = ebdLimpar(l); if (gravarLS(CH_EBD, l)) { ebdEnviar(l); return true; } return false; }
+  // junta a nuvem com este aparelho: une por id; excluido em qualquer lado fica excluido
+  function ebdMesclar(nuvem){
+    var loc = ebdLista(), porId = {}, mudouLocal = false, mudouNuvem = false;
+    loc.forEach(function(b){ porId[b.id] = b; });
+    var ln = (nuvem && Array.isArray(nuvem.lista)) ? nuvem.lista : [], idsNuvem = {};
+    ln.forEach(function(b){
+      if (!b || !b.id) return; idsNuvem[b.id] = b;
+      var l = porId[b.id];
+      if (!l) { porId[b.id] = b; mudouLocal = true; }
+      else if (b.del && !l.del) { l.del = true; mudouLocal = true; }
+      else if (l.del && !b.del) mudouNuvem = true;
+    });
+    loc.forEach(function(b){ if (!idsNuvem[b.id]) mudouNuvem = true; });
+    var junto = ebdLimpar(Object.keys(porId).map(function(k){ return porId[k]; })
+      .sort(function(a, b){ return new Date(a.data) - new Date(b.data); }));
+    if (mudouLocal) gravarLS(CH_EBD, junto);
+    if (mudouNuvem || mudouLocal) ebdEnviar(junto);
+  }
+  function ebdControladas(){
+    var est = estoqueBebidasAtual();
+    return bebidas().filter(function(p){ return est[String(p.id)] != null; })
+      .sort(function(a, b){ return a.nome.localeCompare(b.nome); });
+  }
+  window.abrirBaixaDelivery = function(){
+    ebd.qtd = {}; ebd.busca = '';
+    var velho = document.getElementById('ebd-modal'); if (velho) velho.remove();
+    var m = document.createElement('div'); m.id = 'ebd-modal'; m.className = 'no-print';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100000;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:16px 10px;box-sizing:border-box';
+    m.onclick = function(e){ if (e.target === m) fecharBaixaDelivery(); };
+    m.innerHTML = '<div id="ebd-caixa" style="background:#fff;border-radius:16px;max-width:620px;width:100%;padding:16px;box-sizing:border-box;box-shadow:0 10px 40px rgba(0,0,0,.4)"></div>';
+    document.body.appendChild(m);
+    ebdRender();
+    ebCarregarNuvem(function(){ if (document.getElementById('ebd-modal')) ebdRenderLista(); });
+  };
+  window.fecharBaixaDelivery = function(){ var m = document.getElementById('ebd-modal'); if (m) m.remove(); };
+  function ebdRender(){
+    var cx = document.getElementById('ebd-caixa'); if (!cx) return;
+    cx.innerHTML =
+      '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><h3 style="margin:0;flex:1;color:#d35400">🛵 Baixa Delivery</h3>' +
+        '<button class="btn btn-gray btn-sm" onclick="fecharBaixaDelivery()">✖ Fechar</button></div>' +
+      '<div style="font-size:.82em;color:#666;margin-bottom:10px;line-height:1.45">Lance aqui as bebidas que saíram nos pedidos dos apps. Só <b>desconta do estoque</b>, não entra no faturamento do caixa.</div>' +
+      '<div style="font-size:.8em;font-weight:700;color:#555;margin-bottom:4px">De qual app?</div>' +
+      '<div id="ebd-canais" style="display:flex;gap:8px;margin-bottom:10px"></div>' +
+      '<input type="search" id="ebd-busca" oninput="ebdBuscar(this.value)" placeholder="🔎 Procurar bebida" autocomplete="off" style="width:100%;box-sizing:border-box;padding:10px 12px;font-size:1em;border:2px solid rgba(211,84,0,.3);border-radius:10px;margin-bottom:8px">' +
+      '<div id="ebd-lista" style="max-height:46vh;overflow:auto"></div>' +
+      '<div id="ebd-rodape" style="margin-top:10px"></div>' +
+      '<div style="margin-top:14px;border-top:1px solid #eee;padding-top:10px"><div style="font-size:.85em;font-weight:700;color:#555;margin-bottom:6px">Lançadas hoje</div><div id="ebd-hoje"></div></div>';
+    ebdRenderCanais(); ebdRenderLista();
+  }
+  function ebdRenderCanais(){
+    var el = document.getElementById('ebd-canais'); if (!el) return;
+    el.innerHTML = EBD_CANAIS.map(function(c){
+      var on = ebd.canal === c.id;
+      return '<button onclick="ebdCanal(\'' + c.id + '\')" style="flex:1;padding:12px 6px;border-radius:10px;font-weight:800;font-size:1em;cursor:pointer;border:3px solid ' + (on ? '#222' : 'transparent') + ';background:' + c.cor + ';color:' + c.txt + ';opacity:' + (on ? 1 : .45) + '">' + (on ? '✔ ' : '') + c.nome + '</button>';
+    }).join('');
+  }
+  window.ebdCanal = function(id){ ebd.canal = id; ebdRenderCanais(); ebdRenderRodape(); };
+  window.ebdBuscar = function(v){ ebd.busca = v || ''; ebdRenderLista(); };
+  function ebdRenderLista(){
+    var el = document.getElementById('ebd-lista'); if (!el) return;
+    var est = estoqueBebidasAtual();
+    var pal = ebd.busca.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/\s+/).filter(Boolean);
+    var lista = ebdControladas().filter(function(p){
+      var alvo = p.nome.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      return pal.every(function(w){ return alvo.indexOf(w) >= 0; });
+    });
+    if (!ebdControladas().length) el.innerHTML = '<div style="padding:14px;color:#888;line-height:1.5">Nenhuma bebida com estoque controlado ainda. Vá em <b>Gerencial → 🥤 Estoque Bebidas</b> e informe quanto você tem de cada uma.</div>';
+    else if (!lista.length) el.innerHTML = '<div style="padding:14px;color:#888">Nenhuma bebida encontrada.</div>';
+    else el.innerHTML = lista.map(function(p){
+      var id = String(p.id), q = ebd.qtd[id] || 0, e = est[id];
+      var corE = e <= 0 ? '#c0392b' : (e <= ebLimite() ? '#e67e22' : '#27ae60');
+      return '<div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid ' + (q ? '#e67e22' : '#eee') + ';background:' + (q ? '#fef5e7' : '#fff') + ';border-radius:10px;margin-bottom:6px">' +
+        '<div style="flex:1;min-width:0"><div style="font-weight:700">' + esc(p.nome) + '</div><div style="font-size:.75em;color:' + corE + '">Estoque: ' + fmtQ(e) + '</div></div>' +
+        '<button onclick="ebdMais(\'' + id + '\',-1)" style="width:42px;height:42px;border-radius:10px;border:none;background:#eee;font-size:1.4em;font-weight:800;cursor:pointer">−</button>' +
+        '<div style="min-width:30px;text-align:center;font-size:1.3em;font-weight:800;color:' + (q ? '#d35400' : '#bbb') + '">' + q + '</div>' +
+        '<button onclick="ebdMais(\'' + id + '\',1)" style="width:42px;height:42px;border-radius:10px;border:none;background:#e67e22;color:#fff;font-size:1.4em;font-weight:800;cursor:pointer">+</button>' +
+      '</div>';
+    }).join('');
+    ebdRenderRodape(); ebdRenderHoje();
+  }
+  window.ebdMais = function(id, n){ var q = (ebd.qtd[id] || 0) + n; if (q <= 0) delete ebd.qtd[id]; else ebd.qtd[id] = q; ebdRenderLista(); };
+  function ebdTotal(){ return Object.keys(ebd.qtd).reduce(function(s, k){ return s + ebd.qtd[k]; }, 0); }
+  function ebdRenderRodape(){
+    var el = document.getElementById('ebd-rodape'); if (!el) return;
+    var t = ebdTotal();
+    el.innerHTML = '<button class="btn btn-full btn-lg" ' + (t ? '' : 'disabled ') + 'onclick="ebdConfirmar()" style="background:' + (t ? 'linear-gradient(135deg,#e67e22,#d35400)' : '#ccc') + ';color:#fff;cursor:' + (t ? 'pointer' : 'default') + '">✅ Dar baixa de ' + t + ' bebida(s) · ' + esc(ebdCanalNome(ebd.canal)) + '</button>';
+  }
+  window.ebdConfirmar = function(){
+    var t = ebdTotal(); if (!t) return;
+    var b = { id: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), data: new Date().toISOString(), canal: ebd.canal, itens: {} };
+    Object.keys(ebd.qtd).forEach(function(k){ b.itens[k] = ebd.qtd[k]; });
+    var l = ebdLista(); l.push(b);
+    if (!ebdGravar(l)) return;
+    var itensConf = Object.keys(b.itens).map(function(k){ return { id: Number(k), qty: b.itens[k] }; });
+    ebd.qtd = {};
+    ebdRenderLista();
+    aviso('✅ Baixa de ' + t + ' bebida(s) · ' + ebdCanalNome(b.canal));
+    ebConferirItens(itensConf);
+    if (document.getElementById('admin-bebidas') && document.getElementById('admin-bebidas').style.display !== 'none') ebRender();
+  };
+  function ebdRenderHoje(){
+    var el = document.getElementById('ebd-hoje'); if (!el) return;
+    var hoje = new Date().toDateString();
+    var l = ebdAtivas().filter(function(b){ return new Date(b.data).toDateString() === hoje; }).reverse();
+    if (!l.length) { el.innerHTML = '<div style="color:#aaa;font-size:.85em">Nenhuma baixa de delivery hoje.</div>'; return; }
+    var tot = {};
+    l.forEach(function(b){ var n = 0; Object.keys(b.itens).forEach(function(k){ n += Number(b.itens[k]) || 0; }); tot[b.canal] = (tot[b.canal] || 0) + n; });
+    el.innerHTML = '<div style="font-size:.8em;color:#555;margin-bottom:6px">' + Object.keys(tot).map(function(c){ return '<b>' + esc(ebdCanalNome(c)) + '</b>: ' + tot[c]; }).join(' · ') + '</div>' +
+      l.map(function(b){
+        var hora = new Date(b.data).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        var txt = Object.keys(b.itens).map(function(k){ return b.itens[k] + 'x ' + esc(ebNome(k)); }).join(', ');
+        return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed #eee;font-size:.85em">' +
+          '<span style="color:#888">' + hora + '</span><b>' + esc(ebdCanalNome(b.canal)) + '</b><span style="flex:1">' + txt + '</span>' +
+          '<button class="btn btn-red btn-sm" title="Desfazer esta baixa" onclick="ebdExcluir(\'' + b.id + '\')">🗑️</button></div>';
+      }).join('');
+  }
+  window.ebdExcluir = function(id){
+    var l = ebdLista(), b = null;
+    l.forEach(function(x){ if (x.id === id) b = x; });
+    if (!b) return;
+    if (!confirm('Desfazer esta baixa de delivery? As bebidas voltam para o estoque.')) return;
+    b.del = true;
+    if (!ebdGravar(l)) return;
+    ebdRenderLista(); ebAtualizarAlerta(); aviso('Baixa desfeita: bebidas voltaram ao estoque', '#555');
+  };
+
   // ao abrir o PDV: pega as contagens da nuvem e mostra o aviso
   setTimeout(function(){ ebAtualizarAlerta(); ebCarregarNuvem(function(){ ebAtualizarAlerta(); }); }, 1500);
 
   document.addEventListener('keydown', function(e){
     if (e.key !== 'Escape' && e.key !== 'Esc') return;
+    var ebdM = document.getElementById('ebd-modal'); if (ebdM) { ebdM.remove(); return; }
     var calc = document.getElementById('calc-flutuante'); if (calc) { calc.remove(); return; }
     var menu = document.getElementById('menu-ferramentas'); if (menu && menu.style.display === 'block') { menu.style.display = 'none'; return; }
     var toast = document.getElementById('toast-restante'); if (toast) { toast.remove(); return; }
