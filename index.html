@@ -5571,13 +5571,13 @@ window._pdvOnlineCarregar = (() => {
 /* =====================================================================
    RELATORIO YASMIN (Gerencial > 🍬 Yasmin)
    Tudo que foi vendido da categoria "Yasmin": quantidade, data e total.
-   Fechamento semanal: semana de DOMINGO a SABADO, fechada todo sabado.
+   Fechamento semanal: semana de SEGUNDA a SABADO (domingo fica fora), fechada todo sabado.
    Le as vendas deste aparelho + nuvem (igual aos Relatorios).
    ===================================================================== */
 (function(){
   var CAT = 'Yasmin';
   var CH_FECH = 'opg_yasmin_fech_cj';
-  var semAtual = null; // 'YYYY-MM-DD' do domingo da semana mostrada
+  var semAtual = null; // 'YYYY-MM-DD' da segunda-feira da semana mostrada
 
   function brl(n){ return 'R$ ' + (Number(n) || 0).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
   function num2(n){ return (Math.round((Number(n) || 0) * 100) / 100).toFixed(2).replace('.', ','); }
@@ -5587,11 +5587,12 @@ window._pdvOnlineCarregar = (() => {
   function ymd(d){ return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function dData(s){ var p = String(s).split('-'); return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])); }
   function somaDias(s, n){ var d = dData(s); d.setDate(d.getDate() + n); return ymd(d); }
-  function domingoDe(d){ var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - x.getDay()); return ymd(x); }
+  // segunda-feira da semana (domingo conta como fim da semana que acabou de passar)
+  function segundaDe(d){ var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return ymd(x); }
   function diaBR(s){ var p = String(s).split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
   function diaCurto(s){ var p = String(s).split('-'); return p[2] + '/' + p[1]; }
   function semana(s){ return ['dom','seg','ter','qua','qui','sex','sáb'][dData(s).getDay()]; }
-  function nomeSemana(dom){ return 'Dom ' + diaCurto(dom) + ' a Sáb ' + diaBR(somaDias(dom, 6)); }
+  function nomeSemana(seg){ return 'Seg ' + diaCurto(seg) + ' a Sáb ' + diaBR(somaDias(seg, 5)); }
   function lerLS(k, d){ try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch(e){ return d; } }
   function gravarLS(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
 
@@ -5644,16 +5645,22 @@ window._pdvOnlineCarregar = (() => {
   function card(l, v, cor){ return '<div class="rel-card"><div class="rl">' + l + '</div><div class="rv"' + (cor ? ' style="color:' + cor + '"' : '') + '>' + v + '</div></div>'; }
 
   /* ---------- fechamentos ---------- */
-  function fechamentos(){ return lerLS(CH_FECH, {}); }
-  function semanaTerminou(dom){ return ymd(new Date()) > somaDias(dom, 6); }
-  function podeFechar(dom){ var hoje = ymd(new Date()); return hoje >= somaDias(dom, 6); } // sabado ou depois
+  function fechamentos(){
+    var f = lerLS(CH_FECH, {}), mudou = false;
+    // fechamentos antigos eram gravados pelo domingo: passa para a segunda seguinte
+    Object.keys(f).forEach(function(k){ if (/^\d{4}-\d{2}-\d{2}$/.test(k) && dData(k).getDay() === 0){ var s = somaDias(k, 1); if (!f[s]) f[s] = f[k]; delete f[k]; mudou = true; } });
+    if (mudou) gravarLS(CH_FECH, f);
+    return f;
+  }
+  function semanaTerminou(seg){ return ymd(new Date()) > somaDias(seg, 5); }
+  function podeFechar(seg){ var hoje = ymd(new Date()); return hoje >= somaDias(seg, 5); } // sabado ou depois
   // semana mais recente que ja pode ser fechada e ainda nao foi
   function pendente(){
-    var hoje = new Date(), dom = domingoDe(hoje);
+    var hoje = new Date(), seg = segundaDe(hoje);
     var f = fechamentos();
-    if (hoje.getDay() === 6 && !f[dom]) return dom;            // hoje e sabado
-    var ant = somaDias(dom, -7);
-    if (!f[ant] && linhasPeriodo(ant, somaDias(ant, 6)).length) return ant; // semana passada ficou sem fechar
+    if ((hoje.getDay() === 6 || hoje.getDay() === 0) && !f[seg]) return seg; // sabado (ou domingo) sem fechar
+    var ant = somaDias(seg, -7);
+    if (!f[ant] && linhasPeriodo(ant, somaDias(ant, 5)).length) return ant; // semana passada ficou sem fechar
     return null;
   }
 
@@ -5674,9 +5681,9 @@ window._pdvOnlineCarregar = (() => {
   /* ---------- tela ---------- */
   window.gerarRelYasmin = function(){
     var el = document.getElementById('admin-yasmin'); if (!el) return;
-    if (!semAtual) semAtual = pendente() || domingoDe(new Date());
+    if (!semAtual) semAtual = pendente() || segundaDe(new Date());
     el.innerHTML = '<div class="cp-topo"><h3 style="color:#8e44ad;margin:0">🍬 Yasmin — Fechamento semanal</h3>' +
-      '<div class="cp-sub">Tudo que foi vendido da categoria <b>Yasmin</b>. A semana vai de <b>domingo a sábado</b> e o fechamento é feito <b>todo sábado</b>.</div></div>' +
+      '<div class="cp-sub">Tudo que foi vendido da categoria <b>Yasmin</b>. A semana vai de <b>segunda a sábado</b> (domingo não entra) e o fechamento é feito <b>todo sábado</b>.</div></div>' +
       '<div class="cp-barra no-print">' +
         '<button class="tab" title="Semana anterior" onclick="yaSemana(-7)">◀</button>' +
         '<input type="date" class="cp-mes" id="ya-dia" value="' + semAtual + '" onchange="yaSemana(0,this.value)">' +
@@ -5694,7 +5701,7 @@ window._pdvOnlineCarregar = (() => {
 
   function atualizar(){
     var el = document.getElementById('ya-conteudo'); if (!el) return;
-    var fim = somaDias(semAtual, 6), L = linhasPeriodo(semAtual, fim), r = resumo(L);
+    var fim = somaDias(semAtual, 5), L = linhasPeriodo(semAtual, fim), r = resumo(L);
     var f = fechamentos()[semAtual];
     var status;
     if (f) status = '<div style="background:#e8f8f0;border:2px solid #1e8449;color:#196f3d;border-radius:12px;padding:10px 14px;margin-bottom:12px">✅ <b>Semana fechada</b> em ' + new Date(f.em).toLocaleString('pt-BR', {dateStyle:'short', timeStyle:'short'}) +
@@ -5706,7 +5713,7 @@ window._pdvOnlineCarregar = (() => {
     else status = '<div class="no-print" style="color:#888;font-size:.85em;margin-bottom:12px">⏳ Semana em andamento — o fechamento libera no sábado ' + diaBR(fim) + '.</div>';
 
     var html = '<div style="font-weight:800;font-size:1.05em;margin:4px 0 10px">📅 ' + nomeSemana(semAtual) + '</div>' + status +
-      '<div class="rel-grid">' + card('Itens vendidos', fmtQ(r.itens)) + card('Total vendido', brl(r.total), '#8e44ad') + card('Média por dia', brl(r.total / 7)) + '</div>';
+      '<div class="rel-grid">' + card('Itens vendidos', fmtQ(r.itens)) + card('Total vendido', brl(r.total), '#8e44ad') + card('Média por dia', brl(r.total / 6)) + '</div>';
     if (!L.length) html += '<div class="empty"><div class="ei">🍬</div><p>Nenhum item da Yasmin vendido nesta semana.</p></div>';
     else html +=
       '<h4 class="cp-h4">🏆 Por produto</h4>' +
@@ -5722,9 +5729,9 @@ window._pdvOnlineCarregar = (() => {
   }
 
   function historico(){
-    var f = fechamentos(), hoje = domingoDe(new Date()), linhas = [];
+    var f = fechamentos(), hoje = segundaDe(new Date()), linhas = [];
     for (var k = 1; k <= 8; k++){
-      var dom = somaDias(hoje, -7 * k), r = resumo(linhasPeriodo(dom, somaDias(dom, 6)));
+      var dom = somaDias(hoje, -7 * k), r = resumo(linhasPeriodo(dom, somaDias(dom, 5)));
       if (!r.itens && !f[dom]) continue;
       linhas.push(['<a href="#" onclick="yaSemana(0,\'' + dom + '\');return false">' + nomeSemana(dom) + '</a>', fmtQ(r.itens), brl(r.total), f[dom] ? '✅ Fechada' : '<b style="color:#c0392b">Pendente</b>']);
     }
@@ -5733,13 +5740,13 @@ window._pdvOnlineCarregar = (() => {
   }
 
   window.yaSemana = function(delta, valor){
-    semAtual = valor ? domingoDe(dData(valor)) : somaDias(semAtual, delta || 0);
+    semAtual = valor ? segundaDe(dData(valor)) : somaDias(semAtual, delta || 0);
     var i = document.getElementById('ya-dia'); if (i) i.value = semAtual;
     atualizar();
   };
   window.yaFechar = function(){
-    if (!podeFechar(semAtual)) { alert('O fechamento desta semana libera no sábado ' + diaBR(somaDias(semAtual, 6)) + '.'); return; }
-    var r = resumo(linhasPeriodo(semAtual, somaDias(semAtual, 6)));
+    if (!podeFechar(semAtual)) { alert('O fechamento desta semana libera no sábado ' + diaBR(somaDias(semAtual, 5)) + '.'); return; }
+    var r = resumo(linhasPeriodo(semAtual, somaDias(semAtual, 5)));
     if (!confirm('Fechar a semana da Yasmin?\n\n' + nomeSemana(semAtual) + '\nItens vendidos: ' + fmtQ(r.itens) + '\nTotal: ' + brl(r.total))) return;
     var f = fechamentos(); f[semAtual] = { em: new Date().toISOString(), itens: r.itens, total: Math.round(r.total * 100) / 100 };
     gravarLS(CH_FECH, f);
@@ -5748,7 +5755,7 @@ window._pdvOnlineCarregar = (() => {
     if (confirm('Semana fechada! ✅\n\nQuer imprimir o fechamento agora?')) yaImprimir();
   };
   window.yaImprimir = function(){
-    var fim = somaDias(semAtual, 6), L = linhasPeriodo(semAtual, fim), r = resumo(L), f = fechamentos()[semAtual];
+    var fim = somaDias(semAtual, 5), L = linhasPeriodo(semAtual, fim), r = resumo(L), f = fechamentos()[semAtual];
     var loja = (typeof ESTAB !== 'undefined' && ESTAB) ? ESTAB : 'Candeias Jr';
     document.getElementById('print-rel-titulo').textContent = '🖨️ Fechamento Yasmin';
     document.getElementById('print-rel-conteudo').innerHTML = '<div class="recibo-print">' +
@@ -5766,7 +5773,7 @@ window._pdvOnlineCarregar = (() => {
     abrirModal('modal-print-rel');
   };
   window.yaPlanilha = function(){
-    var fim = somaDias(semAtual, 6), L = linhasPeriodo(semAtual, fim), r = resumo(L);
+    var fim = somaDias(semAtual, 5), L = linhasPeriodo(semAtual, fim), r = resumo(L);
     if (!L.length) { alert('Nenhum item da Yasmin vendido em ' + nomeSemana(semAtual) + '.'); return; }
     var X = [['Data', 'Hora', 'Produto', 'Qtd', 'Valor unit. (R$)', 'Total (R$)']];
     L.forEach(function(l){ var d = new Date(l.data); X.push([d.toLocaleDateString('pt-BR'), d.toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'}), l.nome, fmtQ(l.qty), num2(l.preco), num2(l.total)]); });
