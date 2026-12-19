@@ -5780,33 +5780,25 @@ window._pdvOnlineCarregar = (() => {
     setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1500);
   };
 
-  /* ---------- lembrete na tela inicial (sabado / semana pendente) ---------- */
+  /* ---------- lembrete SO no Gerencial (bolinha na aba Yasmin) ----------
+     Nada aparece na tela de mesas do PDV. */
   window.yaAtualizarAlerta = function(){
     try {
-      var grid = document.getElementById('mesas-grid'); if (!grid) return;
-      var el = document.getElementById('ya-alerta');
-      if (!el) { el = document.createElement('div'); el.id = 'ya-alerta'; el.className = 'no-print'; grid.parentNode.insertBefore(el, grid); }
+      var velho = document.getElementById('ya-alerta'); if (velho) velho.remove();
+      var bt = document.querySelector('#tela-admin .tab[data-tab="yasmin"]'); if (!bt) return;
       var dom = pendente();
-      if (!dom) { el.style.display = 'none'; el.innerHTML = ''; return; }
-      el.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#f5eef8;border:2px solid #8e44ad;color:#6c3483;border-radius:12px;padding:10px 14px;margin:0 auto 14px;max-width:700px;width:100%;box-sizing:border-box;position:relative;z-index:1;font-size:.92em';
-      el.innerHTML = '<span style="flex:1">🍬 <b>Fechamento da Yasmin</b> — ' + nomeSemana(dom) + (new Date().getDay() === 6 && dom === domingoDe(new Date()) ? ' (hoje é sábado)' : ' está pendente') + '</span>' +
-        '<button class="btn btn-sm" style="background:#8e44ad;color:#fff" onclick="yaAbrir(\'' + dom + '\')">Abrir</button>';
+      bt.innerHTML = '🍬 Yasmin' + (dom ? ' <span title="Fechamento pendente" style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#e74c3c;vertical-align:middle;margin-left:3px"></span>' : '');
+      bt.title = dom ? 'Fechamento da Yasmin pendente — ' + nomeSemana(dom) : '';
     } catch(e){ console.warn('[yasmin] alerta', e); }
   };
-  window.yaAbrir = function(dom){
-    semAtual = dom;
-    window._yaAbrirDepois = true;
-    if (typeof irAdmin === 'function') irAdmin();
-  };
-  var _rmYa = window.renderMesas;
-  window.renderMesas = function(){ var r = _rmYa.apply(this, arguments); yaAtualizarAlerta(); return r; };
-  // depois de entrar no Gerencial pelo lembrete, vai direto para a aba Yasmin
+  var _ultTela = '';
   setInterval(function(){
-    if (!window._yaAbrirDepois) return;
     var t = document.getElementById('tela-admin');
-    if (t && getComputedStyle(t).display !== 'none') { window._yaAbrirDepois = false; showAdminTab('yasmin'); }
-  }, 400);
-  setTimeout(function(){ if (document.getElementById('mesas-grid')) yaAtualizarAlerta(); }, 1500);
+    var vis = t && getComputedStyle(t).display !== 'none' ? 'admin' : '';
+    if (vis && vis !== _ultTela) yaAtualizarAlerta();
+    _ultTela = vis;
+  }, 800);
+  setTimeout(yaAtualizarAlerta, 1500);
 })();
 </script>
 </body>
