@@ -1420,6 +1420,7 @@ function registrarVendaMesa(mesa) {
   var _desc = descontoMesa(mesa);
   if (_desc > 0) { venda.desconto = _desc; venda.subtotal = Math.round((totalGeral + _desc) * 100) / 100; }
   if (mesa.viagem) { venda.rotulo = 'PARA VIAGEM'; venda.tipoPedido = 'viagem'; }   // pedido para viagem / levar
+  if (mesa.avulsa) { venda.rotulo = 'VENDA AVULSA'; venda.tipoPedido = 'avulsa'; }   // venda avulsa (balcao, sem mesa)
   state.vendas.push(venda);
   localStorage.setItem('opg_vendas_cj', JSON.stringify(state.vendas));
   // Envia venda para Firebase (candeia-jr -> pdv_vendas)
@@ -1437,6 +1438,7 @@ function registrarVendaMesa(mesa) {
     };
     if (venda.desconto) { fbVenda.desconto = venda.desconto; fbVenda.subtotal = venda.subtotal; }
     if (mesa && mesa.viagem) { fbVenda.origem = 'viagem'; fbVenda.rotulo = venda.rotulo; }
+    if (mesa && mesa.avulsa) { fbVenda.origem = 'avulsa'; fbVenda.rotulo = venda.rotulo; }
     if (mesa && mesa.online) fbVenda.origem = mesa.online.tipo === 'mesa' ? 'mesa_celular' : 'whatsapp';   // pedido que chegou pela pagina de pedidos online
     window._pdvFirestore.addDoc(
       window._pdvFirestore.collection(window._pdvFirestore.db, 'pdv_vendas_candeiasjr'),
@@ -5630,6 +5632,68 @@ window._pdvOnlineCarregar = (() => {
 })();
 </script>
 <!-- ===== FIM MESA MADEIRA ===== -->
+<!-- ===== VENDA AVULSA ===== -->
+<script>
+(function(){
+  // "VENDA AVULSA": venda rapida de balcao, sem mesa. Funciona igual uma mesa (adiciona itens, escolhe o
+  // pagamento e finaliza). A conta fica em state.mesas.avulsa (propriedade nomeada: nao mexe nas Mesas 1 a 8)
+  // e a venda sai no relatorio/recibo como "VENDA AVULSA".
+  var CH = 'opg_venda_avulsa_cj', K = 'avulsa';
+  function brl(v){ return 'R$ ' + (Number(v) || 0).toFixed(2).replace('.', ','); }
+  function conta(){
+    var ms = window.state && state.mesas; if (!ms) return null;
+    if (!ms[K]) {
+      var c = null; try { c = JSON.parse(localStorage.getItem(CH) || 'null'); } catch(e){}
+      ms[K] = (c && Array.isArray(c.itens)) ? c : { itens: [], pagos: [] };
+      if (!Array.isArray(ms[K].pagos)) ms[K].pagos = [];
+    }
+    ms[K].num = 'Avulsa'; ms[K].rotulo = 'VENDA AVULSA'; ms[K].avulsa = true;
+    return ms[K];
+  }
+  function salvar(){ var c = conta(); if (c) try { localStorage.setItem(CH, JSON.stringify(c)); } catch(e){} }
+  var _salvarAnt = window.salvarMesas;
+  window.salvarMesas = function(){ var r = _salvarAnt.apply(this, arguments); try { salvar(); } catch(e){ console.warn('[avulsa] salvar', e); } return r; };
+
+  window.abrirVendaAvulsa = function(){
+    var c = conta(); if (!c) return;
+    state.mesaAtual = K;
+    state.pgto = 'dinheiro';
+    window._clienteAtual = null;
+    var t = document.getElementById('tela-pdv'); if (t) { t.classList.remove('modo-viagem'); t.classList.remove('modo-consumo'); }
+    var b = document.getElementById('btn-deixar-aberto'); if (b) b.textContent = '📋 DEIXAR EM ABERTO (pagar depois)';
+    var l = document.getElementById('lbl-total'); if (l) l.textContent = 'TOTAL';
+    document.getElementById('pdv-mesa-label').textContent = 'Venda Avulsa';
+    document.getElementById('cart-mesa-label').textContent = 'Venda Avulsa';
+    mostrarTela('tela-pdv');
+    var vr = document.getElementById('val-recebido'); if (vr) vr.value = '';
+    renderFiltros(); renderProds(); renderCart();
+    if (window.selPgto) selPgto('dinheiro');
+  };
+
+  var _renderAnt = window.renderMesas;
+  window.renderMesas = function(){
+    var r = _renderAnt.apply(this, arguments);
+    try {
+      var grid = document.getElementById('mesas-grid'), m = conta(); if (!grid || !m) return r;
+      var ex = document.getElementById('card-avulsa'); if (ex) ex.remove();
+      var ocupada = m.itens.length > 0 || m.pagos.length > 0;
+      var pend = calcPendenteMesa(m);
+      var qtd = m.itens.reduce(function(s, i){ return s + (Number(i.qty) || 1); }, 0);
+      var html = '<div class="mesa-card' + (ocupada ? ' ocupada' : '') + '" id="card-avulsa" onclick="abrirVendaAvulsa()">' +
+        (qtd > 0 ? '<div class="mesa-itens-badge">' + (Math.round(qtd * 100) / 100) + '</div>' : '') +
+        '<div class="mesa-icon">' + (ocupada ? '🟡' : '🛒') + '</div>' +
+        '<div class="mesa-num">Venda Avulsa</div>' +
+        '<div class="mesa-status">' + (ocupada ? 'Em atendimento' : 'Balcão / sem mesa') + '</div>' +
+        (ocupada ? '<div class="mesa-total">' + (pend > 0 ? 'Pendente: ' + brl(pend) : '✅ Paga') + '</div>' : '') +
+        '</div>';
+      grid.insertAdjacentHTML('afterbegin', html);   // primeiro cartao da tela de mesas
+    } catch(e){ console.warn('[avulsa] cartao', e); }
+    return r;
+  };
+  if (document.getElementById('mesas-grid')) renderMesas();
+})();
+</script>
+<!-- ===== FIM VENDA AVULSA ===== -->
 <script>
 /* =====================================================================
    RELATORIO YASMIN (Gerencial > 🍬 Yasmin)
