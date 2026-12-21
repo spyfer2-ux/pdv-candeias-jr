@@ -5567,6 +5567,69 @@ window._pdvOnlineCarregar = (() => {
 })();
 </script>
 <!-- ===== FIM PEDIDOS PARA VIAGEM ===== -->
+<!-- ===== MESA MADEIRA ===== -->
+<script>
+(function(){
+  // Mesa extra "MESA MADEIRA": funciona igual uma mesa normal. A conta fica em state.mesas.madeira
+  // (propriedade nomeada: nao mexe na numeracao das Mesas 1 a 8 nem no cardapio) e e salva na chave abaixo.
+  var CH = 'opg_mesa_madeira_cj', K = 'madeira';
+  function brl(v){ return 'R$ ' + (Number(v) || 0).toFixed(2).replace('.', ','); }
+  function conta(){
+    var ms = window.state && state.mesas; if (!ms) return null;
+    if (!ms[K]) {
+      var c = null; try { c = JSON.parse(localStorage.getItem(CH) || 'null'); } catch(e){}
+      ms[K] = (c && Array.isArray(c.itens)) ? c : { itens: [], pagos: [] };
+      if (!Array.isArray(ms[K].pagos)) ms[K].pagos = [];
+    }
+    ms[K].num = 'Madeira'; ms[K].rotulo = 'MESA MADEIRA';
+    return ms[K];
+  }
+  function salvar(){ var c = conta(); if (c) try { localStorage.setItem(CH, JSON.stringify(c)); } catch(e){} }
+  var _salvarAnt = window.salvarMesas;
+  window.salvarMesas = function(){ var r = _salvarAnt.apply(this, arguments); try { salvar(); } catch(e){ console.warn('[madeira] salvar', e); } return r; };
+
+  window.abrirMesaMadeira = function(){
+    var c = conta(); if (!c) return;
+    state.mesaAtual = K;
+    state.pgto = 'dinheiro';
+    window._clienteAtual = null;
+    var t = document.getElementById('tela-pdv'); if (t) { t.classList.remove('modo-viagem'); t.classList.remove('modo-consumo'); }
+    var b = document.getElementById('btn-deixar-aberto'); if (b) b.textContent = '📋 DEIXAR EM ABERTO (pagar depois)';
+    var l = document.getElementById('lbl-total'); if (l) l.textContent = 'TOTAL';
+    document.getElementById('pdv-mesa-label').textContent = 'Mesa Madeira';
+    document.getElementById('cart-mesa-label').textContent = 'Mesa Madeira';
+    mostrarTela('tela-pdv');
+    var vr = document.getElementById('val-recebido'); if (vr) vr.value = '';
+    renderFiltros(); renderProds(); renderCart();
+    if (window.selPgto) selPgto('dinheiro');
+  };
+
+  var _renderAnt = window.renderMesas;
+  window.renderMesas = function(){
+    var r = _renderAnt.apply(this, arguments);
+    try {
+      var grid = document.getElementById('mesas-grid'), m = conta(); if (!grid || !m) return r;
+      var ex = document.getElementById('card-madeira'); if (ex) ex.remove();
+      var ocupada = m.itens.length > 0 || m.pagos.length > 0;
+      var pend = calcPendenteMesa(m);
+      var qtd = m.itens.reduce(function(s, i){ return s + (Number(i.qty) || 1); }, 0);
+      var html = '<div class="mesa-card' + (ocupada ? ' ocupada' : '') + '" id="card-madeira" onclick="abrirMesaMadeira()">' +
+        (qtd > 0 ? '<div class="mesa-itens-badge">' + (Math.round(qtd * 100) / 100) + '</div>' : '') +
+        '<div class="mesa-icon">' + (ocupada ? '🟡' : '🪵') + '</div>' +
+        '<div class="mesa-num">Mesa Madeira</div>' +
+        '<div class="mesa-status">' + (ocupada ? 'Em atendimento' : 'Livre') + '</div>' +
+        (ocupada ? '<div class="mesa-total">' + (pend > 0 ? 'Pendente: ' + brl(pend) : '✅ Paga') + '</div>' : '') +
+        '</div>';
+      // logo depois da Mesa 8 (antes dos cartoes de Viagem / Clientes)
+      var antes = grid.querySelector('.mesa-card.viagem') || grid.querySelector('.mesa-card.cliente') || grid.querySelector('#card-consumo');
+      if (antes) antes.insertAdjacentHTML('beforebegin', html); else grid.insertAdjacentHTML('beforeend', html);
+    } catch(e){ console.warn('[madeira] cartao', e); }
+    return r;
+  };
+  if (document.getElementById('mesas-grid')) renderMesas();
+})();
+</script>
+<!-- ===== FIM MESA MADEIRA ===== -->
 <script>
 /* =====================================================================
    RELATORIO YASMIN (Gerencial > 🍬 Yasmin)
