@@ -2702,7 +2702,7 @@ function reimprimirVenda(id){var v=state.vendas.find(function(x){return x.id===i
           '<div style="margin-bottom:7px">🍳 <b>Comanda:</b> agora vai pra cozinha <b>só o que é novo</b> na mesa (pedido adicional).</div>' +
           '<div style="margin-bottom:7px">➕ <b>Adicionais:</b> tocar no pastel já coloca no pedido. Se o cliente quiser adicional, marque a caixa <b>Adicionais</b> no item.</div>' +
           '<div style="margin-bottom:7px">🍽️ <b>Consumo Próprio:</b> card novo na tela inicial. Funciona igual mesa, mas não entra no faturamento.</div>' +
-          '<div>🧊 <b>FREEZER:</b> botão no topo da tela inicial. Lance os <b>pacotes de 10</b> que entram no freezer e os que passam para a <b>geladeira</b>. As vendas descontam da geladeira sozinhas.</div>' +
+          '<div>🧊 <b>FREEZER:</b> botão no topo da tela inicial. Lance os <b>pacotes de 10</b> que entram no freezer e os que passam para a <b>geladeira</b>. O que sair da geladeira é lançado à mão em <b>Baixa da geladeira</b>.</div>' +
         '</div>';
       var btn = document.createElement('button');
       btn.textContent = 'Entendi';
@@ -3322,7 +3322,6 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     var total = itens.reduce(function(s, i){ return s + i.preco * i.qty; }, 0);
     var rec = arqConsumo.salvar({ id: novoId('cp'), data: new Date().toISOString(), estab: NOME_LOJA, itens: itens, total: Math.round(total * 100) / 100 });
     if (!rec) return;
-    if (window.freezerBaixaAuto) freezerBaixaAuto('c', c.itens);
     c.itens = []; c.pagos = [];
     salvarMesas();
     renderMesas();
@@ -3507,17 +3506,36 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
 
   /* ================= FREEZER (pacotes de 10) -> GELADEIRA (pasteis) ================= */
   // Fluxo: o pastel entra no FREEZER em pacotes de 10; quando o pacote sai do freezer vai pra GELADEIRA;
-  // as vendas do caixa, o Consumo Proprio e as baixas (iFood/perda) saem da GELADEIRA.
+  // o que sai da GELADEIRA (venda, iFood, perda...) e lancado A MAO na Baixa: a venda do caixa NAO desconta daqui.
   // Todas as quantidades ficam guardadas em PASTEIS (1 pacote = PACOTE pasteis).
-  var CATS_PASTEL = ['Brócolis','Bauru','Carne','Carne Louca','Carne Seca','Escarola','Calabresa','Frango','Mussarela','Palmito','Pizza','Salame','Vegano','Hot Dog','Os Gigantes','Doces','Atum','Berinjela'];
+  // Produtos controlados no freezer (lista fixa, separada do cardapio). Para incluir um novo, use um id que nunca foi usado.
+  var FZ_PRODUTOS = [
+    { id: 900001, nome: 'Atum' },
+    { id: 900002, nome: 'Berinjela' },
+    { id: 900003, nome: 'Brócolis' },
+    { id: 900004, nome: 'Carne Pura' },
+    { id: 900005, nome: 'Carne Mistura' },
+    { id: 900006, nome: 'Carne Louca Pura' },
+    { id: 900007, nome: 'Carne Louca Mistura' },
+    { id: 900008, nome: 'Carne Louca Lanche' },
+    { id: 900009, nome: 'Carne Seca Pura' },
+    { id: 900010, nome: 'Carne Seca Mistura' },
+    { id: 900011, nome: 'Escarola' },
+    { id: 900012, nome: 'Calabresa' },
+    { id: 900013, nome: 'Frango Puro' },
+    { id: 900014, nome: 'Frango Mistura' },
+    { id: 900015, nome: 'Mussarela' },
+    { id: 900016, nome: 'Palmito Puro' },
+    { id: 900017, nome: 'Palmito Mistura' },
+    { id: 900018, nome: 'Salame' }
+  ];
   var PACOTE = 10;           // pasteis por pacote no freezer
   var ALERTA_GELADEIRA = 3;  // geladeira com ate 3 pasteis e pacote no freezer = hora de pegar pacote
-  var CH_FZ_MOV = 'opg_freezer_mov_cj';     // entradas no freezer, passagens p/ geladeira, baixas e ajustes
-  var CH_FZ_SAI = 'opg_freezer_saidas_cj';  // vendas e consumo por dia (saem da geladeira): { 'AAAA-MM-DD': { v: {id: qtd}, c: {id: qtd} } }
-  var MOTIVOS_BAIXA = ['iFood', 'Perda (estragou / caiu)', 'Outro'];
-  function sabores(){ return (state.produtos || []).filter(function(p){ return CATS_PASTEL.indexOf(p.cat) >= 0; }); }
-  function nomeSabor(id){ var p = getProdById(Number(id)); return p ? p.nome : ('Sabor #' + id); }
-  function ehPastel(i){ if (!i || i.id == null) return false; var cat = i.cat || ((getProdById(i.id) || {}).cat); return CATS_PASTEL.indexOf(cat) >= 0; }
+  // Chave nova (dez/2026): o controle antigo, por sabor do cardapio, continua guardado em opg_freezer_mov_cj / opg_freezer_saidas_cj, sem uso.
+  var CH_FZ_MOV = 'opg_freezer_mov18_cj';   // entradas no freezer, passagens p/ geladeira, baixas e ajustes
+  var MOTIVOS_BAIXA = ['Venda', 'iFood', 'Consumo próprio', 'Perda (estragou / caiu)', 'Outro'];
+  function sabores(){ return FZ_PRODUTOS; }
+  function nomeSabor(id){ var p = FZ_PRODUTOS.find(function(x){ return x.id === Number(id); }); return p ? p.nome : ('Produto #' + id); }
   function pc(un){ return fmtQ(r4((Number(un) || 0) / PACOTE)); }   // pasteis -> pacotes (texto)
   function sinal(v){ return v > 0 ? '+' : ''; }
   function lin(a, b){ return '<div class="rc-lin"><span>' + a + '</span><span>' + b + '</span></div>'; }
@@ -3529,35 +3547,12 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     if (m.tipo === 'ajuste') return localMov(m) === 'geladeira' ? { f: 0, g: q } : { f: q, g: 0 };
     return { f: 0, g: 0 };
   }
-  // baixa automatica (sai da geladeira): 'v' = venda finalizada no caixa, 'c' = consumo proprio
-  window.freezerBaixaAuto = function(tipo, itens){
-    try {
-      var mapa = {}, tem = false;
-      (itens || []).forEach(function(i){ if (!ehPastel(i)) return; var q = qtdUnid(i); if (q > 0) { mapa[i.id] = r4((mapa[i.id] || 0) + q); tem = true; } });
-      if (!tem) return;
-      var s = lerLS(CH_FZ_SAI, {}), dia = ymd(new Date());
-      var d = s[dia] || (s[dia] = {}), t = d[tipo] || (d[tipo] = {});
-      Object.keys(mapa).forEach(function(id){ t[id] = r4((t[id] || 0) + mapa[id]); });
-      gravarLS(CH_FZ_SAI, s);
-    } catch(e){ console.warn('[freezer] baixa automatica', e); }
-  };
-  var _regVendaAnt = window.registrarVendaMesa;
-  window.registrarVendaMesa = function(){
-    var v = _regVendaAnt.apply(this, arguments);
-    if (v && v.todosItens) freezerBaixaAuto('v', v.todosItens);
-    return v;
-  };
   function fzSaldos(ate){ // ate = Date (exclusivo); null = ate agora. Devolve { f: {id: pasteis no freezer}, g: {id: pasteis na geladeira} }
     var f = {}, g = {};
     function add(o, id, q){ if (q) o[id] = r4((o[id] || 0) + q); }
     lerLS(CH_FZ_MOV, []).forEach(function(m){
       if (ate && new Date(m.data) >= ate) return;
       Object.keys(m.itens || {}).forEach(function(id){ var e = efeito(m, Number(m.itens[id]) || 0); add(f, id, e.f); add(g, id, e.g); });
-    });
-    var sai = lerLS(CH_FZ_SAI, {});
-    Object.keys(sai).forEach(function(dia){
-      if (ate && diaData(dia) >= ate) return;
-      ['v', 'c'].forEach(function(t){ var o = (sai[dia] || {})[t] || {}; Object.keys(o).forEach(function(id){ add(g, id, -(Number(o[id]) || 0)); }); });
     });
     return { f: f, g: g };
   }
@@ -3579,14 +3574,14 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     entrada: { bt: '➕ Entrada no freezer', un: 'pct', ok: '✅ Confirmar entrada', btn: 'btn-blue',
       info: 'Lance quantos <b>pacotes de ' + PACOTE + '</b> de cada sabor <b>entraram no freezer</b>. Ex.: 3 = 3 pacotes = ' + (3 * PACOTE) + ' pastéis.' },
     transf: { bt: '➡️ Freezer → Geladeira', un: 'pct', ok: '✅ Passar para a geladeira', btn: 'btn-roxo',
-      info: 'Tirou pacote do freezer e colocou na <b>geladeira</b>? Lance aqui quantos <b>pacotes</b> de cada sabor. As vendas do caixa e o Consumo Próprio descontam da geladeira sozinhos.' },
+      info: 'Tirou pacote do freezer e colocou na <b>geladeira</b>? Lance aqui quantos <b>pacotes</b> de cada sabor. O que sair da geladeira é lançado na <b>Baixa da geladeira</b>.' },
     baixa: { bt: '➖ Baixa da geladeira', un: 'un', ok: '✅ Confirmar baixa', btn: 'btn-red',
-      info: 'Pastel que saiu da geladeira <b>sem passar pelo caixa</b>: pedido do iFood, estragou, caiu. Quantidade em <b>pastéis</b> (unidades).' }
+      info: 'Lance tudo o que <b>saiu da geladeira</b>: venda, iFood, consumo próprio, perda. A venda no caixa <b>não</b> desconta sozinha. Quantidade em <b>pastéis</b> (unidades).' }
   };
-  var fz = { modo: 'entrada', qtd: {}, busca: '', cat: 'Todos', soEstoque: false, soPegar: false, motivo: MOTIVOS_BAIXA[0] };
+  var fz = { modo: 'entrada', qtd: {}, busca: '', soEstoque: false, soPegar: false, motivo: MOTIVOS_BAIXA[0] };
   window.freezerTemPendente = function(){ return Object.keys(fz.qtd).length > 0; };
   window.abrirFreezer = function(){
-    fz.qtd = {}; fz.busca = ''; fz.cat = 'Todos'; fz.modo = 'entrada'; fz.soEstoque = false; fz.soPegar = false;
+    fz.qtd = {}; fz.busca = ''; fz.modo = 'entrada'; fz.soEstoque = false; fz.soPegar = false;
     mostrarTela('tela-freezer');
     renderFreezer();
     window.scrollTo(0, 0);
@@ -3596,7 +3591,6 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     var s = fzSaldos(null), lista = sabores(), totF = 0, totG = 0, pegar = 0;
     lista.forEach(function(p){ var f = s.f[p.id] || 0, g = s.g[p.id] || 0; if (f > 0) totF += f; if (g > 0) totG += g; if (pegarPacote(s, p.id)) pegar++; });
     var M = FZ_MODOS[fz.modo];
-    var cats = ['Todos'].concat(CATS_PASTEL.filter(function(c){ return lista.some(function(p){ return p.cat === c; }); }));
     el.innerHTML =
       '<div class="fz-cards">' +
         '<div class="fz-card"><div class="l">🧊 No freezer</div><div class="v">' + pc(totF) + '</div><div class="l">pacotes (' + fmtQ(totF) + ' pastéis)</div></div>' +
@@ -3605,8 +3599,8 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
       '</div>' +
       '<div class="fz-modos">' + Object.keys(FZ_MODOS).map(function(k){ return '<button class="fz-modo ' + k + (k === fz.modo ? ' on' : '') + '" onclick="fzModo(\'' + k + '\')">' + FZ_MODOS[k].bt + '</button>'; }).join('') + '</div>' +
       '<div class="fz-info ' + fz.modo + '">' + M.info + '</div>' +
-      '<input class="fz-busca" id="fz-busca" type="text" placeholder="🔍 Buscar sabor ou número..." value="' + esc(fz.busca) + '" oninput="fzBuscar(this.value)">' +
-      '<div class="fz-filtros">' + cats.map(function(c){ return '<button class="ftag' + (c === fz.cat ? ' on' : '') + '" onclick="fzCat(\'' + c + '\')">' + esc(c) + '</button>'; }).join('') +
+      '<input class="fz-busca" id="fz-busca" type="text" placeholder="🔍 Buscar produto..." value="' + esc(fz.busca) + '" oninput="fzBuscar(this.value)">' +
+      '<div class="fz-filtros">' +
         '<label class="fz-chk"><input type="checkbox" id="fz-so-estoque"' + (fz.soEstoque ? ' checked' : '') + ' onchange="fzSoEstoque(this.checked)"> Só sabores com estoque</label>' +
         '<label class="fz-chk"><input type="checkbox" id="fz-so-pegar"' + (fz.soPegar ? ' checked' : '') + ' onchange="fzSoPegar(this.checked)"> ⚠️ Só os de pegar pacote</label>' +
       '</div>' +
@@ -3622,20 +3616,16 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     var el = document.getElementById('fz-lista'); if (!el) return;
     var b = (fz.busca || '').toLowerCase().trim(), un = FZ_MODOS[fz.modo].un;
     var lista = sabores().filter(function(p){
-      if (fz.cat !== 'Todos' && p.cat !== fz.cat) return false;
-      if (b && (p.nome + ' ' + p.cat + ' ' + p.id).toLowerCase().indexOf(b) < 0) return false;
+      if (b && p.nome.toLowerCase().indexOf(b) < 0) return false;
       if (fz.soEstoque && !((s.f[p.id] || 0) > 0 || (s.g[p.id] || 0) > 0)) return false;
       if (fz.soPegar && !pegarPacote(s, p.id)) return false;
       return true;
     });
     if (!lista.length) { el.innerHTML = '<div class="empty"><div class="ei">🧊</div><p>Nenhum sabor encontrado.</p></div>'; return; }
-    var html = '';
-    CATS_PASTEL.forEach(function(cat){
-      var itens = lista.filter(function(p){ return p.cat === cat; }); if (!itens.length) return;
-      html += '<div class="fz-cat"><h4>' + esc(cat) + '</h4>' + itens.map(function(p){
+    el.innerHTML = '<div class="fz-cat">' + lista.map(function(p){
         var f = s.f[p.id] || 0, g = s.g[p.id] || 0, q = fz.qtd[p.id] || '';
         return '<div class="fz-row' + (q ? ' tem' : '') + '" id="fzr-' + p.id + '">' +
-          '<div class="fz-nome">' + (p.id < 1000 ? '<span class="fz-num">' + p.id + '</span>' : '') + esc(p.nome) + (pegarPacote(s, p.id) ? ' <span class="fz-alerta">⚠️ pegar pacote</span>' : '') + '</div>' +
+          '<div class="fz-nome">' + esc(p.nome) + (pegarPacote(s, p.id) ? ' <span class="fz-alerta">⚠️ pegar pacote</span>' : '') + '</div>' +
           '<div class="fz-saldo fz-f' + clsSaldo(f) + '" title="Pacotes no freezer">' + pc(f) + '<small>pct freezer</small></div>' +
           '<div class="fz-saldo gel fz-g' + clsSaldo(g) + '" title="Pastéis na geladeira">' + fmtQ(g) + '<small>un geladeira</small></div>' +
           '<div class="fz-ctrl"><button class="m" onclick="fzSomar(' + p.id + ',-1)">−</button>' +
@@ -3643,8 +3633,6 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
           '<button onclick="fzSomar(' + p.id + ',1)">+</button></div>' +
         '</div>';
       }).join('') + '</div>';
-    });
-    el.innerHTML = html;
   }
   function renderFzRodape(){
     var el = document.getElementById('fz-rodape'); if (!el) return;
@@ -3681,7 +3669,6 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     renderFzRodape();
   };
   window.fzBuscar = function(v){ fz.busca = v; renderFzLista(); };
-  window.fzCat = function(c){ fz.cat = c; renderFreezer(); };
   window.fzSoEstoque = function(on){ fz.soEstoque = !!on; renderFzLista(); };
   window.fzSoPegar = function(on){ fz.soPegar = !!on; var c = document.getElementById('fz-so-pegar'); if (c) c.checked = fz.soPegar; renderFzLista(); };
   window.fzTogglePegar = function(){ fzSoPegar(!fz.soPegar); };
@@ -3725,7 +3712,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
   var frMesAtual = null, frContagem = null, frSaldosCont = null;
   function relFreezer(k){
     var ini = inicioMes(k), fim = inicioMes(somaMes(k, 1)), s0 = fzSaldos(ini), mov = {}, nomesMov = {};
-    function vazio(){ return { ent: 0, tra: 0, baf: 0, ajf: 0, ven: 0, con: 0, bai: 0, ajg: 0 }; }
+    function vazio(){ return { ent: 0, tra: 0, baf: 0, ajf: 0, bai: 0, ajg: 0 }; }
     function m(id){ return mov[id] || (mov[id] = vazio()); }
     lerLS(CH_FZ_MOV, []).forEach(function(x){
       Object.keys(x.nomes || {}).forEach(function(id){ nomesMov[id] = x.nomes[id]; });
@@ -3739,24 +3726,17 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
         else if (x.tipo === 'ajuste') { if (loc === 'geladeira') o.ajg += q; else o.ajf += q; }
       });
     });
-    var sai = lerLS(CH_FZ_SAI, {});
-    Object.keys(sai).forEach(function(dia){
-      var d = diaData(dia); if (!(d >= ini && d < fim)) return;
-      var o = sai[dia] || {};
-      Object.keys(o.v || {}).forEach(function(id){ m(id).ven += Number(o.v[id]) || 0; });
-      Object.keys(o.c || {}).forEach(function(id){ m(id).con += Number(o.c[id]) || 0; });
-    });
     var ids = sabores().map(function(p){ return String(p.id); });
-    Object.keys(mov).concat(Object.keys(s0.f), Object.keys(s0.g)).forEach(function(id){ if (ids.indexOf(String(id)) < 0) ids.push(String(id)); }); // inclui sabor que saiu do cardapio
-    var CAMPOS = ['fi', 'ent', 'tra', 'baf', 'ajf', 'ff', 'gi', 'ven', 'con', 'bai', 'ajg', 'gf'], linhas = [], tot = {};
+    Object.keys(mov).concat(Object.keys(s0.f), Object.keys(s0.g)).forEach(function(id){ if (ids.indexOf(String(id)) < 0) ids.push(String(id)); }); // inclui produto que saiu da lista
+    var CAMPOS = ['fi', 'ent', 'tra', 'baf', 'ajf', 'ff', 'gi', 'bai', 'ajg', 'gf'], linhas = [], tot = {};
     CAMPOS.forEach(function(c){ tot[c] = 0; });
     ids.forEach(function(id){
       var x = mov[id] || vazio(), fi = s0.f[id] || 0, gi = s0.g[id] || 0;
-      if (!fi && !gi && !x.ent && !x.tra && !x.baf && !x.ajf && !x.ven && !x.con && !x.bai && !x.ajg) return;
-      var p = getProdById(Number(id));
-      var l = { id: id, nome: p ? p.nome : (nomesMov[id] || ('Sabor #' + id)),
+      if (!fi && !gi && !x.ent && !x.tra && !x.baf && !x.ajf && !x.bai && !x.ajg) return;
+      var p = FZ_PRODUTOS.find(function(y){ return y.id === Number(id); });
+      var l = { id: id, nome: p ? p.nome : (nomesMov[id] || ('Produto #' + id)),
         fi: fi, ent: x.ent, tra: x.tra, baf: x.baf, ajf: x.ajf, ff: r4(fi + x.ent - x.tra - x.baf + x.ajf),
-        gi: gi, ven: x.ven, con: x.con, bai: x.bai, ajg: x.ajg, gf: r4(gi + x.tra - x.ven - x.con - x.bai + x.ajg) };
+        gi: gi, bai: x.bai, ajg: x.ajg, gf: r4(gi + x.tra - x.bai + x.ajg) };
       linhas.push(l);
       CAMPOS.forEach(function(c){ tot[c] = r4(tot[c] + l[c]); });
     });
@@ -3767,7 +3747,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     if (!frMesAtual) frMesAtual = chaveMes(new Date());
     frContagem = null;
     el.innerHTML = '<div class="cp-topo"><h3 style="color:#2980b9;margin:0">🧊 Freezer e 🥶 Geladeira: estoque de pastéis</h3>' +
-      '<div class="cp-sub">No botão <b>🧊 FREEZER</b> da tela inicial a equipe lança os <b>pacotes de ' + PACOTE + '</b> que entram no freezer e os que passam para a <b>geladeira</b>. As vendas do caixa, o Consumo Próprio e as baixas (iFood/perda) saem da geladeira. Use a <b>contagem</b> para conferir o freezer e a geladeira de verdade com o sistema.</div></div>' +
+      '<div class="cp-sub">No botão <b>🧊 FREEZER</b> da tela inicial a equipe lança os <b>pacotes de ' + PACOTE + '</b> que entram no freezer e os que passam para a <b>geladeira</b>. O que sai da geladeira (venda, iFood, consumo próprio, perda) é lançado à mão em <b>Baixa da geladeira</b>. Use a <b>contagem</b> para conferir o freezer e a geladeira de verdade com o sistema.</div></div>' +
       barraMes('fr', frMesAtual) +
       '<div id="fr-conteudo"></div>';
     atualizarRelFreezer();
@@ -3781,7 +3761,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
       card('🧊 No freezer agora', pc(noF) + peq('pct'), '#2980b9') +
       card('🥶 Na geladeira agora', fmtQ(noG) + peq('pastéis'), '#8e44ad') +
       card('Entraram no freezer no mês', pc(t.ent) + peq('pct')) +
-      card('Vendidos no caixa no mês', fmtQ(t.ven) + peq('pastéis')) +
+      card('Saíram da geladeira no mês', fmtQ(t.bai) + peq('pastéis')) +
       card('Diferença nas contagens', sinal(dif) + fmtQ(dif) + peq('pastéis'), dif < 0 ? '#c0392b' : '#27ae60') +
       '</div>' +
       '<div class="no-print" style="margin:6px 0 4px"><button class="btn btn-blue btn-sm" onclick="frAbrirContagem()">📋 Fazer contagem (freezer e geladeira)</button></div>' +
@@ -3789,7 +3769,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     if (!r.linhas.length) html += '<div class="empty"><div class="ei">🧊</div><p>Nenhum movimento no freezer/geladeira em ' + nomeMes(frMesAtual) + '.</p></div>';
     else {
       var lf = r.linhas.filter(function(l){ return l.fi || l.ent || l.tra || l.baf || l.ajf || l.ff; });
-      var lg = r.linhas.filter(function(l){ return l.gi || l.tra || l.ven || l.con || l.bai || l.ajg || l.gf; });
+      var lg = r.linhas.filter(function(l){ return l.gi || l.tra || l.bai || l.ajg || l.gf; });
       var neg = function(v, txt){ return '<b' + (v < 0 ? ' style="color:#c0392b"' : '') + '>' + txt + '</b>'; };
       html += '<h4 class="cp-h4">🧊 Freezer · em pacotes de ' + PACOTE + ' · ' + nomeMes(frMesAtual) + '</h4>' +
         (lf.length ? tabela(['Sabor', 'Início', 'Entrou', 'Foi p/ geladeira', 'Ajuste', 'Fim'],
@@ -3797,10 +3777,10 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
           [0, 'r', 'r', 'r', 'r', 'r'],
           ['TOTAL', pc(t.fi), pc(t.ent), pc(t.tra + t.baf), sinal(t.ajf) + pc(t.ajf), pc(t.ff)]) : '<p style="color:#888;font-size:.85em">Sem movimento no freezer.</p>') +
         '<h4 class="cp-h4">🥶 Geladeira · em pastéis · ' + nomeMes(frMesAtual) + '</h4>' +
-        (lg.length ? tabela(['Sabor', 'Início', 'Veio do freezer', 'Vendas', 'Consumo próprio', 'Baixas', 'Ajuste', 'Fim'],
-          lg.map(function(l){ return [esc(l.nome), fmtQ(l.gi), fmtQ(l.tra), fmtQ(l.ven), fmtQ(l.con), fmtQ(l.bai), sinal(l.ajg) + fmtQ(l.ajg), neg(l.gf, fmtQ(l.gf))]; }),
-          [0, 'r', 'r', 'r', 'r', 'r', 'r', 'r'],
-          ['TOTAL', fmtQ(t.gi), fmtQ(t.tra), fmtQ(t.ven), fmtQ(t.con), fmtQ(t.bai), sinal(t.ajg) + fmtQ(t.ajg), fmtQ(t.gf)]) : '<p style="color:#888;font-size:.85em">Sem movimento na geladeira.</p>');
+        (lg.length ? tabela(['Sabor', 'Início', 'Veio do freezer', 'Baixas', 'Ajuste', 'Fim'],
+          lg.map(function(l){ return [esc(l.nome), fmtQ(l.gi), fmtQ(l.tra), fmtQ(l.bai), sinal(l.ajg) + fmtQ(l.ajg), neg(l.gf, fmtQ(l.gf))]; }),
+          [0, 'r', 'r', 'r', 'r', 'r'],
+          ['TOTAL', fmtQ(t.gi), fmtQ(t.tra), fmtQ(t.bai), sinal(t.ajg) + fmtQ(t.ajg), fmtQ(t.gf)]) : '<p style="color:#888;font-size:.85em">Sem movimento na geladeira.</p>');
     }
     var ini = inicioMes(frMesAtual), fim = inicioMes(somaMes(frMesAtual, 1));
     var movs = lerLS(CH_FZ_MOV, []).filter(function(m){ var d = new Date(m.data); return d >= ini && d < fim; }).reverse();
@@ -3830,7 +3810,7 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
       '<div class="cp-tab-wrap"><table><thead><tr><th>Sabor</th><th class="r">🧊 Sistema<br>(pct)</th><th class="r">🧊 Contado<br>(pct)</th><th class="r">🥶 Sistema<br>(pastéis)</th><th class="r">🥶 Contado<br>(pastéis)</th><th class="r">Diferença</th></tr></thead><tbody>' +
       sabores().map(function(p){
         var vf = frContagem.f[p.id], vg = frContagem.g[p.id];
-        return '<tr data-busca="' + esc((p.nome + ' ' + p.cat + ' ' + p.id).toLowerCase()) + '"><td>' + (p.id < 1000 ? '<span class="fz-num">' + p.id + '</span>' : '') + esc(p.nome) + ' <small style="color:#999">' + esc(p.cat) + '</small></td>' +
+        return '<tr data-busca="' + esc(p.nome.toLowerCase()) + '"><td>' + esc(p.nome) + '</td>' +
           '<td class="r">' + pc(S.f[p.id] || 0) + '</td>' +
           '<td class="r"><input type="number" min="0" step="1" inputmode="numeric" id="frcf-' + p.id + '" value="' + (vf === undefined ? '' : vf) + '" oninput="frDigitarContagem(\'f\',' + p.id + ',this.value)" ' + inp + '></td>' +
           '<td class="r">' + fmtQ(S.g[p.id] || 0) + '</td>' +
@@ -3881,13 +3861,13 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
       lin('Início do mês', pc(t.fi)) + lin('+ Entrou', pc(t.ent)) + lin('- Foi p/ geladeira', pc(t.tra + t.baf)) + lin('Ajustes de contagem', sinal(t.ajf) + pc(t.ajf)) +
       '<div class="rc-lin rc-big"><span>FIM</span><span>' + pc(t.ff) + ' pct</span></div>' +
       '<hr><div class="rc-bold">GELADEIRA (pastéis)</div>' +
-      lin('Início do mês', fmtQ(t.gi)) + lin('+ Veio do freezer', fmtQ(t.tra)) + lin('- Vendas', fmtQ(t.ven)) + lin('- Consumo próprio', fmtQ(t.con)) + lin('- Baixas (iFood/perda)', fmtQ(t.bai)) + lin('Ajustes de contagem', sinal(t.ajg) + fmtQ(t.ajg)) +
+      lin('Início do mês', fmtQ(t.gi)) + lin('+ Veio do freezer', fmtQ(t.tra)) + lin('- Baixas', fmtQ(t.bai)) + lin('Ajustes de contagem', sinal(t.ajg) + fmtQ(t.ajg)) +
       '<div class="rc-lin rc-big"><span>FIM</span><span>' + fmtQ(t.gf) + '</span></div>' +
       '<hr><div class="rc-bold">POR SABOR</div>' +
       r.linhas.map(function(l){
         return '<div class="rc-it">' + esc(l.nome) +
           '<div>Freezer: ' + pc(l.fi) + ' + ' + pc(l.ent) + ' - ' + pc(l.tra + l.baf) + (l.ajf ? ' (ajuste ' + sinal(l.ajf) + pc(l.ajf) + ')' : '') + ' = ' + pc(l.ff) + ' pct</div>' +
-          '<div>Geladeira: ' + fmtQ(l.gi) + ' + ' + fmtQ(l.tra) + ' - ' + fmtQ(l.ven + l.con + l.bai) + (l.ajg ? ' (ajuste ' + sinal(l.ajg) + fmtQ(l.ajg) + ')' : '') + ' = ' + fmtQ(l.gf) + '</div></div>';
+          '<div>Geladeira: ' + fmtQ(l.gi) + ' + ' + fmtQ(l.tra) + ' - ' + fmtQ(l.bai) + (l.ajg ? ' (ajuste ' + sinal(l.ajg) + fmtQ(l.ajg) + ')' : '') + ' = ' + fmtQ(l.gf) + '</div></div>';
       }).join('') +
       rodapePrint() + '</div>');
   };
@@ -3895,8 +3875,8 @@ window.buscarCep=async function(){try{const el=document.getElementById('cli-cep'
     var r = relFreezer(frMesAtual), t = r.tot;
     if (!r.linhas.length) { alert('Nenhum movimento no freezer/geladeira em ' + nomeMes(frMesAtual) + '.'); return; }
     var L = [['Sabor', 'Freezer início (pct)', 'Entrou no freezer (pct)', 'Foi p/ geladeira (pct)', 'Ajuste freezer (pct)', 'Freezer fim (pct)',
-              'Geladeira início (un)', 'Veio do freezer (un)', 'Vendas (un)', 'Consumo próprio (un)', 'Baixas iFood/perda (un)', 'Ajuste geladeira (un)', 'Geladeira fim (un)']];
-    function linha(nome, l){ return [nome, pc(l.fi), pc(l.ent), pc(l.tra + l.baf), pc(l.ajf), pc(l.ff), fmtQ(l.gi), fmtQ(l.tra), fmtQ(l.ven), fmtQ(l.con), fmtQ(l.bai), fmtQ(l.ajg), fmtQ(l.gf)]; }
+              'Geladeira início (un)', 'Veio do freezer (un)', 'Baixas (un)', 'Ajuste geladeira (un)', 'Geladeira fim (un)']];
+    function linha(nome, l){ return [nome, pc(l.fi), pc(l.ent), pc(l.tra + l.baf), pc(l.ajf), pc(l.ff), fmtQ(l.gi), fmtQ(l.tra), fmtQ(l.bai), fmtQ(l.ajg), fmtQ(l.gf)]; }
     r.linhas.forEach(function(l){ L.push(linha(l.nome, l)); });
     L.push(linha('TOTAL', t));
     baixarCSV('freezer-geladeira-' + frMesAtual + '.csv', L);
